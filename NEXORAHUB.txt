@@ -14,7 +14,7 @@ local SFX = {
 
 -- เพิ่มแมพใหม่ตรงนี้: [PlaceId] = "ลิงก์สคริปต์"
 local Scripts = {
-    [142823291] = "https://raw.githubusercontent.com/aten131012-dot/nexora/refs/heads/main/MM2.lua",
+    [142823291] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/MM2.lua",
 }
 
 local LANG    = "TH"
