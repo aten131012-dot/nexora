@@ -1538,31 +1538,45 @@ local function buildGames(Hub)
 		task.delay(0.42, function() f:Destroy() end)
 	end
 	-- ปุ่มลอยขาวดำ: ใช้ไอคอนเดียวกับหมวดหมู่ (CONFIG.Icons[iconName]) + เอฟเฟค hover / กด / ริปเปิล / หมุนไอคอน / แสงวิ่งรอบขอบ
-	local function mkFloatBtn(parent, xOff, iconName, onTap)
-		local S, SP = 62, 54
-		local b = new("TextButton", {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, xOff, 0.5, 0), Size = UDim2.fromOffset(S, S), BackgroundColor3 = Color3.fromRGB(8, 8, 8), BackgroundTransparency = 0.05, Text = "", AutoButtonColor = false, ZIndex = 10}, parent)
-		corner(b, 1000)
-		local st = stroke(b, WHITE, 0.35, 2)
-		glow(b, 2, 140)
-		local ic = makeIcon(b, iconName, UDim2.new(0.5, -15, 0.5, -15), 30)
-		ic.on = true
-		ic.img.ImageColor3 = WHITE
-		b.MouseEnter:Connect(function()
-			tw(b, 0.12, {BackgroundColor3 = Color3.fromRGB(34, 34, 34)})
-			tw(st, 0.12, {Transparency = 0})
+	-- black-glass floating button (style taken from the RVX script): icon on top, label under it, draggable.
+	-- label/imageId optional (text-only when no image); yScale = vertical row (0.5 = middle of the screen)
+	local function mkFloatBtn(parent, xOff, iconName, onTap, label, imageId, yScale)
+		local b = new("TextButton", {Name = "GlassBtn", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, xOff, yScale or 0.5, 0), Size = UDim2.fromOffset(68, 72),
+			BackgroundColor3 = Color3.fromRGB(5, 5, 7), BackgroundTransparency = 0.05, Text = "", AutoButtonColor = false, Active = true, ZIndex = 10}, parent)
+		pcall(function() b.Draggable = true end)
+		corner(b, 15)
+		local st = stroke(b, Color3.fromRGB(220, 220, 225), 0.78, 1)
+		new("UIGradient", {Rotation = 90, Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(28, 28, 31)),
+			ColorSequenceKeypoint.new(0.5, Color3.fromRGB(9, 9, 11)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(3, 3, 4)),
+		})}, b)
+		local clip = new("Frame", {Name = "LightClip", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ClipsDescendants = true, ZIndex = 11}, b)
+		corner(clip, 15)
+		local light = new("Frame", {Name = "DiagonalLight", BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.88, BorderSizePixel = 0,
+			Position = UDim2.new(-0.35, 0, -0.25, 0), Size = UDim2.new(0.65, 0, 1.6, 0), Rotation = 35, ZIndex = 11}, clip)
+		corner(light, 1000)
+		new("UIGradient", {Transparency = NumberSequence.new({NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.2), NumberSequenceKeypoint.new(1, 1)})}, light)
+		local icon
+		if imageId then
+			local img = tostring(imageId)
+			icon = new("ImageLabel", {Name = "Icon", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 9), Size = UDim2.fromOffset(35, 35),
+				Image = img:find("://") and img or ("rbxassetid://" .. img), ScaleType = Enum.ScaleType.Fit, ImageColor3 = Color3.fromRGB(245, 245, 245), ZIndex = 12}, b)
+		end
+		new("TextLabel", {Name = "Label", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, imageId and -7 or -29),
+			Size = UDim2.new(1, -6, 0, 14), Font = Enum.Font.GothamBold, Text = label or tostring(iconName or ""), TextColor3 = Color3.fromRGB(245, 245, 245), TextSize = 9, ZIndex = 12}, b)
+		b.MouseButton1Down:Connect(function()
+			tw(b, 0.12, {BackgroundTransparency = 0.22})
+			tw(st, 0.12, {Transparency = 0.35})
+			if icon then tw(icon, 0.12, {ImageColor3 = Color3.fromRGB(200, 200, 200)}) end
 		end)
-		b.MouseLeave:Connect(function()
-			tw(b, 0.15, {BackgroundColor3 = Color3.fromRGB(8, 8, 8)})
-			tw(st, 0.15, {Transparency = 0.35})
+		b.MouseButton1Up:Connect(function()
+			tw(b, 0.18, {BackgroundTransparency = 0.05})
+			tw(st, 0.18, {Transparency = 0.78})
+			if icon then tw(icon, 0.18, {ImageColor3 = Color3.fromRGB(245, 245, 245)}) end
 		end)
 		b.MouseButton1Click:Connect(function()
 			sfx("click", nil, 1.6)
-			ripple(b, S, S, 10)
-			tw(b, 0.08, {Size = UDim2.fromOffset(SP, SP)})
-			task.delay(0.08, function() if b.Parent then tw(b, 0.12, {Size = UDim2.fromOffset(S, S)}, Enum.EasingStyle.Back) end end)
-			ic.root.Rotation = 0
-			tw(ic.root, 0.3, {Rotation = 360})
-			task.delay(0.32, function() if ic.root.Parent then ic.root.Rotation = 0 end end)
 			onTap()
 		end)
 		return b
@@ -3000,6 +3014,9 @@ local function buildGames(Hub)
 			c2:Disconnect()
 		end)
 
+		K.section("// กันโดนฟลิ้ง", "// ANTI FLING")
+		K.toggle("กันโดนฟลิ้ง (ปิดการชนคนอื่น + กันกระเด็น)", "Anti-fling (no collision with others + velocity guard)", false, function(v) if Shared.antiFling then Shared.antiFling(v) end end)
+
 		K.section("// ตัวฟลิ้งเดินชน", "// WALK FLING")
 		K.toggle("เดินชนใครแล้วคนนั้นกระเด็น", "Walk into players to fling them", false, function(v)
 			touchTok = touchTok + 1
@@ -3121,6 +3138,7 @@ local function buildGames(Hub)
 			end
 			return true
 		end
+Shared.pull = pullGun -- hotkey (see Imported)
 		local function canTakeGun()
 			return not hasTool(LocalPlayer, CFG.GUN_TOOL) and not hasTool(LocalPlayer, CFG.KNIFE_TOOL)
 		end
@@ -3672,6 +3690,8 @@ local function buildGames(Hub)
 	local function buildMurder()
 		local K = makeKit(Pages.murder)
 		local busy = false
+		K.section("// ฆ่านายอำเภอ", "// KILL SHERIFF")
+		K.buttons({{"ฆ่านายอำเภอ (ดึงมาหน้าเรา)", "Kill sheriff (pull in front of you)", function() if Shared.killSheriff then Shared.killSheriff() end end}})
 
 		-- แทงด้วยการสัมผัส Handle ของมีดกับตัวเป้าหมาย (ผลขึ้นกับสคริปต์ฝั่งเซิร์ฟเวอร์ของเกม ยังไม่ได้ทดสอบกับเกมจริง)
 		local function stab(victim)
@@ -3825,6 +3845,7 @@ Shared.lastThrowAt = os.clock() -- สกินมีดใช้ดูว่า
 			end
 		end
 
+		Shared.throw = function() task.spawn(throwAtNearest) end -- hotkey (see Imported)
 		local fgui = nil
 		local function setFloatBtn(v)
 			if fgui then fgui:Destroy() fgui = nil end
@@ -3832,7 +3853,7 @@ Shared.lastThrowAt = os.clock() -- สกินมีดใช้ดูว่า
 			fgui = new("ScreenGui", {Name = "GUINO1_KNIFEBTN", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 50, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, nil)
 			local okH = pcall(function() fgui.Parent = gethui() end)
 			if not okH or not fgui.Parent then fgui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
-			mkFloatBtn(fgui, -14, "Murderer", function() task.spawn(throwAtNearest) end)
+mkFloatBtn(fgui, -14, "Murderer", function() task.spawn(throwAtNearest) end, "THROW", 16184391378)
 		end
 
 		K.section("// ปามีด", "// KNIFE THROW")
@@ -4401,13 +4422,14 @@ if Shared.onShoot then pcall(Shared.onShoot, origin, aim, tp) end
 			return ok
 		end
 
+Shared.shoot = function() task.spawn(shootNearest) end -- hotkey (see Imported)
 		local function setShootBtn(v)
 			if shootFgui then shootFgui:Destroy() shootFgui = nil end
 			if not v then return end
 			shootFgui = new("ScreenGui", {Name = "GUINO1_SHOOTBTN", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 51, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, nil)
 			local okSH = pcall(function() shootFgui.Parent = gethui() end)
 			if not okSH or not shootFgui.Parent then shootFgui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
-			mkFloatBtn(shootFgui, -90, "Sheriff", function() task.spawn(shootNearest) end)
+mkFloatBtn(shootFgui, -90, "Sheriff", function() task.spawn(shootNearest) end, "SHOOT", 85299300254304)
 		end
 
 		K.section("// ยิงฆาตกร", "// SHOOT MURDERER")
@@ -5925,7 +5947,7 @@ if Shared.onShoot then pcall(Shared.onShoot, origin, aim, tp) end
 		end)
 
 		K.section("// ผู้เล่น", "// PLAYER")
-		K.toggle("กันโดนฟลิ้ง (ปิดการชนคนอื่น + กันกระเด็น)", "Anti-fling (no collision with others + velocity guard)", false, setAntiFling)
+		Shared.antiFling = setAntiFling -- toggle lives in the Fling tab
 		K.toggle("เดินทะลุทุกอย่าง (กำแพง/ของในแมพ)", "Walk through everything (noclip)", false, setNoclip)
 		K.toggle("กระโดดไม่จำกัด (กดกระโดดกลางอากาศได้เรื่อยๆ)", "Infinite jump", false, setInfJump)
 		K.toggle("ล่องหน (เห็นเฉพาะในเครื่องเรา)", "Invisible (client-side only)", false, setInvis)
@@ -7826,7 +7848,7 @@ if Shared.onShoot then pcall(Shared.onShoot, origin, aim, tp) end
 			panicGui = new("ScreenGui", {Name = "NEXORA_PANICBTN", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 53, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, nil)
 			local ok = pcall(function() panicGui.Parent = gethui() end)
 			if not ok or not panicGui.Parent then panicGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
-			mkFloatBtn(panicGui, -230, "Murderer", turnOffAll)
+mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 		end
 
 		local hotkeysOn = true
@@ -8460,6 +8482,873 @@ if Shared.onShoot then pcall(Shared.onShoot, origin, aim, tp) end
 		return S
 	end
 
+	-- ===================== ของที่ย้ายมาจากสคริปต์ RVX =====================
+	-- ปุ่มลอยสไตล์กระจกดำ (Wall Hop / Bomb Jump / Free X-Ray), ปลดท่าอีโมททั้งหมด, ฆ่านายอำเภอ, Aimlock, Anti Fling,
+	-- คีย์ลัด และ "สกินพิเศษ" (ตัวแสดงสกินของเกมจริง เห็นแค่เรา) ยังไม่ได้ทดสอบกับเกมจริง
+	local function buildImported()
+		local RS = game:GetService("ReplicatedStorage")
+		local UIS = game:GetService("UserInputService")
+		local K = makeKit(Pages.player)
+
+		-- ---------- ปุ่มลอย ----------
+		local btnGui
+		local function ensureBtnGui()
+			if btnGui and btnGui.Parent then return btnGui end
+			btnGui = new("ScreenGui", {Name = "GUINO1_EXTRABTN", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 52, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, nil)
+			local ok = pcall(function() btnGui.Parent = gethui() end)
+			if not ok or not btnGui.Parent then btnGui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
+			return btnGui
+		end
+		local extraBtns = {}
+		local function setExtraBtn(key, on, xOff, yScale, label, img, fn)
+			if extraBtns[key] then extraBtns[key]:Destroy() extraBtns[key] = nil end
+			if not on then return end
+			extraBtns[key] = mkFloatBtn(ensureBtnGui(), xOff, nil, fn, label, img, yScale)
+		end
+		local function setBtnLabel(key, text, color)
+			local b = extraBtns[key]
+			local l = b and b:FindFirstChild("Label")
+			if l then
+				l.Text = text
+				l.TextColor3 = color or Color3.fromRGB(245, 245, 245)
+			end
+		end
+		onCleanup(function()
+			for k, b in pairs(extraBtns) do pcall(function() b:Destroy() end) extraBtns[k] = nil end
+			if btnGui then btnGui:Destroy() end
+		end)
+
+		local function noWallParams(ignore)
+			local rp = RaycastParams.new()
+			rp.FilterType = Enum.RaycastFilterType.Exclude
+			rp.FilterDescendantsInstances = ignore
+			return rp
+		end
+
+		-- ---------- Wall Hop: ปีนกำแพงที่ยืนชิดอยู่ ----------
+		local WALL_RANGE, WALL_PUSH, WALL_DEBOUNCE = 4, 14, 0.2
+		local wallBusy, wallLast = false, 0
+		local function findWall(char, hrp)
+			local params = noWallParams({char})
+			for _, dir in ipairs({hrp.CFrame.LookVector, hrp.CFrame.RightVector, -hrp.CFrame.RightVector}) do
+				local hit = workspace:Raycast(hrp.Position, dir * WALL_RANGE, params)
+				if hit and hit.Instance and hit.Instance.CanCollide then return hit end
+			end
+			return nil
+		end
+		local function wallFlick(hrp, dir, yawDeg, duration)
+			if UIS.MouseBehavior == Enum.MouseBehavior.LockCenter then
+				RunService:BindToRenderStep("GUINO1WallFlick", Enum.RenderPriority.Camera.Value + 1, function()
+					local part = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+					if part then part.CFrame = CFrame.lookAt(part.Position, part.Position + dir) * CFrame.Angles(0, math.rad(yawDeg), 0) end
+				end)
+				task.wait(duration)
+				pcall(function() RunService:UnbindFromRenderStep("GUINO1WallFlick") end)
+				pcall(function() hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + dir) end)
+			else
+				pcall(function() hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + dir) * CFrame.Angles(0, math.rad(yawDeg), 0) end)
+				task.wait(duration)
+				pcall(function() hrp.CFrame = CFrame.lookAt(hrp.Position, hrp.Position + dir) end)
+			end
+		end
+		local function wallHop()
+			if wallBusy or os.clock() - wallLast < WALL_DEBOUNCE then return end
+			local char = LocalPlayer.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			if not hrp then return end
+			if not findWall(char, hrp) then
+				toast("ไม่มีกำแพง ยืนชิดกำแพงก่อน", "No wall: stand next to one first")
+				return
+			end
+			wallBusy = true
+			task.spawn(function()
+				local function finish() wallBusy = false wallLast = os.clock() end
+				local c2 = LocalPlayer.Character
+				local hrp2 = c2 and c2:FindFirstChild("HumanoidRootPart")
+				local hum = c2 and c2:FindFirstChildOfClass("Humanoid")
+				if not (hrp2 and hum) then return finish() end
+				local hit = findWall(c2, hrp2)
+				if not hit then return finish() end
+				local flat = Vector3.new(-hit.Normal.X, 0, -hit.Normal.Z)
+				if flat.Magnitude < 0.05 then return finish() end
+				local dir = flat.Unit
+				local function push()
+					pcall(function() hrp2.AssemblyLinearVelocity = Vector3.new(dir.X * WALL_PUSH, hrp2.AssemblyLinearVelocity.Y, dir.Z * WALL_PUSH) end)
+					hum.Jump = true
+					pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+				end
+				push()
+				task.wait(0.12)
+				wallFlick(hrp2, dir, 60, 0.08)
+				task.wait(0.03)
+				push()
+				finish()
+			end)
+		end
+
+		-- ---------- Bomb Jump: กระโดดสูงด้วยของเล่น FakeBomb (คูลดาวน์แสดงบนปุ่ม) ----------
+		local BOMB_COOLDOWN = 22
+		local bombLast, bombCd = 0, nil
+		local function startBombCooldown()
+			bombLast = os.clock()
+			if bombCd then return end
+			bombCd = task.spawn(function()
+				while true do
+					local left = BOMB_COOLDOWN - (os.clock() - bombLast)
+					if left <= 0 then break end
+					setBtnLabel("bomb", string.format("%.1fs", left), Color3.fromRGB(124, 124, 134))
+					task.wait(0.1)
+				end
+				setBtnLabel("bomb", "BOMB JUMP")
+				bombCd = nil
+			end)
+		end
+		local function bombJump()
+			local left = BOMB_COOLDOWN - (os.clock() - bombLast)
+			if left > 0 then
+				toast(string.format("บอมบ์ยังคูลดาวน์ %.1f วิ", left), string.format("Bomb jump cooldown: %.1f s", left))
+				return
+			end
+			pcall(function()
+				local char = LocalPlayer.Character
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				local hrp = char and char:FindFirstChild("HumanoidRootPart")
+				if not (hum and hrp) then return end
+				local held = char:FindFirstChildOfClass("Tool")
+				local bomb = char:FindFirstChild("FakeBomb")
+				if not bomb then
+					local bp = LocalPlayer:FindFirstChild("Backpack")
+					bomb = bp and bp:FindFirstChild("FakeBomb")
+					if bomb then
+						hum:EquipTool(bomb)
+						task.wait(0.1)
+						bomb = char:FindFirstChild("FakeBomb")
+					end
+				end
+				if not bomb then -- ขอของเล่นจากเซิร์ฟเวอร์ (รีโมทตามสคริปต์ RVX ยังไม่ได้ยืนยันกับเกมเวอร์ชันล่าสุด)
+					local remotes = RS:FindFirstChild("Remotes")
+					local extras = remotes and remotes:FindFirstChild("Extras")
+					local replicate = extras and extras:FindFirstChild("ReplicateToy")
+					if replicate then
+						replicate:InvokeServer("FakeBomb")
+						task.wait(0.15)
+						bomb = char:FindFirstChild("FakeBomb")
+						if not bomb then
+							local bp = LocalPlayer:FindFirstChild("Backpack")
+							if bp and bp:FindFirstChild("FakeBomb") then
+								hum:EquipTool(bp.FakeBomb)
+								task.wait(0.1)
+								bomb = char:FindFirstChild("FakeBomb")
+							end
+						end
+					end
+				end
+				if not bomb then
+					toast("ขอ FakeBomb ไม่ได้", "Could not get the FakeBomb toy")
+					return
+				end
+				hum:ChangeState(Enum.HumanoidStateType.Jumping)
+				task.wait(0.05)
+				local remote = bomb:FindFirstChild("Remote")
+				if remote then
+					local p = hrp.Position
+					remote:FireServer(CFrame.new(p.X, p.Y - 3, p.Z), 50)
+					startBombCooldown()
+				end
+				task.wait(0.1)
+				hum:ChangeState(Enum.HumanoidStateType.Jumping)
+				task.wait(0.1)
+				hum:UnequipTools()
+				if held and held ~= bomb and held.Name ~= "FakeBomb" then
+					task.wait(0.1)
+					if held.Parent then pcall(function() hum:EquipTool(held) end) end
+				end
+			end)
+		end
+		LocalPlayer.CharacterAdded:Connect(function() bombLast = 0 end)
+
+		-- ---------- Free X-Ray: ทำให้พื้นผิว/กำแพงโปร่งครึ่งหนึ่ง (เห็นแค่เรา) ----------
+		local xrayOn, xrayWas, xrayConn = false, {}, nil
+		local function xrayApply(part)
+			if part:IsA("BasePart") and part.Transparency < 0.5 then
+				local model = part:FindFirstAncestorWhichIsA("Model")
+				if not (model and Players:GetPlayerFromCharacter(model)) then
+					if xrayWas[part] == nil then xrayWas[part] = part.Transparency end
+					part.Transparency = 0.5
+				end
+			end
+		end
+		local function setXray(on)
+			xrayOn = on
+			if on then
+				task.spawn(function()
+					local n = 0
+					for _, d in ipairs(workspace:GetDescendants()) do
+						xrayApply(d)
+						n += 1
+						if n % 400 == 0 then task.wait() end -- ไม่ให้ค้างทั้งเฟรม
+					end
+				end)
+				if not xrayConn then xrayConn = workspace.DescendantAdded:Connect(xrayApply) end
+				setBtnLabel("xray", "X-RAY ON", Color3.fromRGB(250, 204, 21))
+			else
+				if xrayConn then xrayConn:Disconnect() xrayConn = nil end
+				for part, orig in pairs(xrayWas) do
+					pcall(function() if part.Parent then part.Transparency = orig end end)
+				end
+				xrayWas = {}
+				setBtnLabel("xray", "FREE X-RAY")
+			end
+		end
+		onCleanup(function() setXray(false) end)
+
+		K.section("// ปุ่มลอยกระจกดำ", "// GLASS FLOAT BUTTONS")
+		K.toggle("ปุ่ม Wall Hop (ปีนกำแพง)", "Wall Hop button (climb the wall)", false, function(v)
+			setExtraBtn("wall", v, -14, 0.7, "WALL HOP", "rbxassetid://100467452364672", wallHop)
+		end)
+		K.toggle("ปุ่ม Bomb Jump (กระโดดสูง แสดงคูลดาวน์)", "Bomb Jump button (high jump, shows cooldown)", false, function(v)
+			setExtraBtn("bomb", v, -90, 0.7, "BOMB JUMP", "rbxthumb://type=Asset&w=150&h=150&id=342187115", bombJump)
+		end)
+		K.toggle("ปุ่ม Free X-Ray (มองทะลุกำแพง)", "Free X-Ray button (see through walls)", false, function(v)
+			setExtraBtn("xray", v, -166, 0.7, "FREE X-RAY", "rbxassetid://340313896", function() setXray(not xrayOn) end)
+			if not v and xrayOn then setXray(false) end
+		end)
+		K.status("ปุ่มลากย้ายตำแหน่งได้ Bomb Jump ใช้ของเล่น FakeBomb ของเกม (ถ้าไม่ได้ ให้ดูข้อความแจ้ง) ยังไม่ได้ทดสอบกับเกมจริง",
+			"Buttons are draggable. Bomb Jump uses the game's FakeBomb toy (a toast says if it cannot get it). Not tested live", 48)
+
+		-- ---------- ปลดล็อคท่าอีโมททั้งหมด ----------
+		K.section("// ของเสริมจากสคริปต์ RVX", "// EXTRAS FROM THE RVX SCRIPT")
+		K.buttons({{"ปลดล็อคอีโมททั้งหมด", "Unlock all emotes", function()
+			local ok, err = pcall(function()
+				local emotes = require(RS.Database.Sync).Emotes
+				local changeInv = RS.Remotes.Inventory.ChangeInventoryItem
+				local n = 0
+				for i in pairs(emotes) do
+					firesignal(changeInv.OnClientEvent, "Emotes", i, 1)
+					n += 1
+				end
+				toast("ปลดล็อคอีโมท " .. n .. " ท่า (ฝั่งเรา)", "Unlocked " .. n .. " emotes (client side)")
+			end)
+			if not ok then toast("ปลดล็อคไม่ได้: " .. tostring(err), "Could not unlock: " .. tostring(err)) end
+		end}})
+
+		-- ---------- ฆ่านายอำเภอ: ดึงนายอำเภอมาอยู่หน้าเรา ----------
+		local function killSheriff()
+			local _, _, myRoot = myParts()
+			if not myRoot then return end
+			equipTool(CFG.KNIFE_TOOL)
+			local sh = findRolePlayer("sheriff")
+			local er = sh and (playerRoot(sh))
+			if not er then
+				toast("ไม่เจอนายอำเภอ", "Sheriff not found")
+				return
+			end
+			task.spawn(function()
+				for _ = 1, 15 do
+					if er.Parent and myRoot.Parent then er.CFrame = myRoot.CFrame * CFrame.new(0, 0, -3) end
+					task.wait(0.03)
+				end
+			end)
+		end
+		Shared.killSheriff = killSheriff -- button lives in the Murderer tab
+
+		-- ---------- คีย์ลัด (E ยิง / F ปามีด / R ฆ่านายอำเภอ / G ดูดปืน) ----------
+		local keysOn = false
+		K.toggle("คีย์ลัด: E ยิง / F ปามีด / R ฆ่านายอำเภอ / G ดูดปืน", "Hotkeys: E shoot / F throw / R kill sheriff / G pull gun", false, function(v) keysOn = v end)
+		local keyConn = UIS.InputBegan:Connect(function(input, processed)
+			if processed or not keysOn then return end
+			local k = input.KeyCode
+			if k == Enum.KeyCode.E then if Shared.shoot then Shared.shoot() end
+			elseif k == Enum.KeyCode.F then if Shared.throw then Shared.throw() end
+			elseif k == Enum.KeyCode.R then killSheriff()
+			elseif k == Enum.KeyCode.G then if Shared.pull then pcall(Shared.pull) end end
+		end)
+		onCleanup(function() keyConn:Disconnect() end)
+
+		-- ===================== สกินพิเศษ (ตัวแสดงสกินของเกมจริง) =====================
+		-- engine ด้านล่างคือโค้ดเดิมจากสคริปต์ RVX: ดึงรายการโมเดลสกินจาก 128bit/weapon.lua (ไฟล์ในเครื่อง) หรือจาก
+		-- https://raw.githubusercontent.com/kroxn/visual/refs/heads/main/weapon.lua แล้วรันด้วย loadstring
+		-- ผมเปิดไฟล์นั้นตรวจไม่ได้ จึงไม่ดาวน์โหลดจนกว่าจะกดเปิดสวิตช์ และเพิ่มสกินเข้าคลังฝั่งเราเท่านั้น
+		local localPlayer, runService, replicatedStorage = LocalPlayer, RunService, RS
+		local collectionService = game:GetService("CollectionService")
+		local insertService = game:GetService("InsertService")
+		local function notify(title, msg) toast(title .. ": " .. msg, title .. ": " .. msg) end
+		-- WEAPON SKIN PAGE  (MM2Viz — Onyx port)
+		-- ============================================================
+		local MM2Viz = { active=false, conns={}, api=nil, ui=nil }
+
+		local function mm2vizDestroy()
+		    MM2Viz.active = false
+		    for _, c in ipairs(MM2Viz.conns) do pcall(function() c:Disconnect() end) end
+		    MM2Viz.conns = {}
+		    MM2Viz.api = nil
+		    if MM2Viz.ui then pcall(MM2Viz.ui.cleared) end
+		end
+
+		local function mm2vizStart()
+		    if MM2Viz.active then mm2vizDestroy() end
+		    MM2Viz.active = true
+
+		    local ok_eq, EquipService   = pcall(function() return require(replicatedStorage:WaitForChild("ClientServices"):WaitForChild("EquipService")) end)
+		    local ok_sy, Sync           = pcall(function() return require(replicatedStorage:WaitForChild("Database"):WaitForChild("Sync")) end)
+		    local ok_pd, ProfileData    = pcall(function() return require(replicatedStorage:WaitForChild("Modules"):WaitForChild("ProfileData")) end)
+		    local ok_rc, invDataChanged = pcall(function() return replicatedStorage:WaitForChild("Remotes"):WaitForChild("Inventory"):WaitForChild("InventoryDataChanged") end)
+
+		    if not (ok_eq and ok_sy and ok_pd and ok_rc) then
+		        notify("MM2Viz", "โหลด services ไม่ได้ — เข้าเกมก่อนนะ", "Error", 5)
+		        MM2Viz.active = false; return
+		    end
+		    local weapons = Sync.Weapons
+
+		    -- fetch mesh data
+		    local function httpGet(url)
+		        local ok2, r2 = pcall(function() return game:HttpGet(url, true) end)
+		        if ok2 and type(r2)=="string" and #r2>0 then return r2 end
+		        local req = syn and syn.request or request or http_request or (http and http.request)
+		        if not req then return nil end
+		        local ok3, r3 = pcall(req, { Url=url, Method="GET" })
+		        if ok3 and type(r3)=="table" and type(r3.Body)=="string" and #r3.Body>0 then return r3.Body end
+		        return nil
+		    end
+
+		    local lua_src
+		    if isfile and readfile and pcall(isfile,"128bit/weapon.lua") and isfile("128bit/weapon.lua") then
+		        local ok2,r2 = pcall(readfile,"128bit/weapon.lua")
+		        if ok2 and type(r2)=="string" and #r2>100000 then lua_src=r2 end
+		    end
+		    if not lua_src then lua_src = httpGet("https://raw.githubusercontent.com/kroxn/visual/refs/heads/main/weapon.lua") end
+		    if not lua_src then notify("MM2Viz","โหลด mesh data ไม่ได้","Error",5); MM2Viz.active=false; return end
+
+		    local chunk,err = loadstring(lua_src.."\nreturn MESHES_FULL")
+		    if not chunk then notify("MM2Viz","compile error: "..tostring(err),"Error",5); MM2Viz.active=false; return end
+
+		    if writefile then pcall(function()
+		        if makefolder and isfolder and not isfolder("128bit") then makefolder("128bit") end
+		        writefile("128bit/weapon.lua", lua_src)
+		    end) end
+
+		    local MESHES_RAW = chunk()
+		    if type(MESHES_RAW)~="table" or not next(MESHES_RAW) then
+		        notify("MM2Viz","weapon.lua ได้ตาราง empty","Error",5); MM2Viz.active=false; return
+		    end
+
+		    local tblAll = {}
+		    for k,v in pairs(MESHES_RAW) do tblAll[k]=v end
+		    -- SweetChroma → Sweet patch
+		    local sc = tblAll.SweetChroma
+		    if sc and sc.Model and not tblAll.Sweet then
+		        local function cloneNode(n)
+		            local t2={Class=n.Class,Id=n.Id,Name=n.Name,Props=n.Props,Tags=n.Tags}
+		            if n.Children then t2.Children={}
+		                for _,c in ipairs(n.Children) do
+		                    if not(c.Class=="Decal" and c.Name=="Chroma") then t2.Children[#t2.Children+1]=cloneNode(c) end
+		                end
+		            end; return t2
+		        end
+		        local m2={}; for k2,v2 in pairs(sc.Meta or {}) do m2[k2]=v2 end; m2.Chroma=nil
+		        tblAll.Sweet={Complete=false,Meta=m2,Model=cloneNode(sc.Model)}
+		    end
+
+		    local rarityOk={Godly=true,Ancient=true}
+		    local MESHES={}
+		    for k,v in pairs(tblAll) do
+		        local wd=weapons[k]
+		        if type(wd)=="table" and (wd.ItemType=="Knife" or wd.ItemType=="Gun") and rarityOk[wd.Rarity] and wd.ItemName and wd.ItemName~="" then
+		            MESHES[k]=v
+		        end
+		    end
+
+		    -- helpers
+		    local identCF = CFrame.identity
+		    local chromaColors={Color3.fromRGB(255,0,0),Color3.fromRGB(255,255,0),Color3.fromRGB(0,255,0),Color3.fromRGB(0,255,255),Color3.fromRGB(0,0,255),Color3.fromRGB(255,0,255)}
+		    local chromaTex="rbxassetid://18363392181"
+		    local function chromaLerp(t) local n=#chromaColors; local p=t%n; local i=math.floor(p); return chromaColors[i+1]:Lerp(chromaColors[(i+1)%n+1],p-i) end
+		    local function isChromaSkin(key,sd) return (sd.Meta and sd.Meta.Chroma==true) or (key:sub(-6)=="Chroma") end
+		    local function trimStr(s) return type(s)=="string" and s:gsub("^%s+",""):gsub("%s+$","") or s end
+
+		    local function applyProps(inst,props,skip)
+		        for k,v in pairs(props) do
+		            if not(skip and skip[k]) then
+		                if k=="MeshId" or k=="TextureId" or k=="TextureID" or k=="Texture" then v=trimStr(v) end
+		                pcall(function() inst[k]=v end)
+		            end
+		        end
+		    end
+		    local function makeMeshPart(meshId,size)
+		        local id=trimStr(meshId or ""); local mp
+		        pcall(function() mp=insertService:CreateMeshPartAsync(id,Enum.CollisionFidelity.Box,Enum.RenderFidelity.Precise) end)
+		        if mp then pcall(function() mp.Size=size end); return mp end
+		        local p=Instance.new("Part"); p.Size=size or Vector3.one
+		        local sm=Instance.new("SpecialMesh"); sm.MeshType=Enum.MeshType.FileMesh; pcall(function() sm.MeshId=id end); sm.Parent=p; return p
+		    end
+
+		    local chromaTags={ChromaPart="part",ChromaDecal="decal",ChromaFire="fire"}
+		    local function tagChroma(inst,node) if not(inst and node.Tags) then return end for _,tag in ipairs(node.Tags) do local a=chromaTags[tag]; if a then pcall(function() inst:SetAttribute("MM2Chroma",a) end) end end end
+
+		    local function startChroma(root2)
+		        local parts,decals,fires={},{},{}
+		        for _,d in ipairs(root2:GetDescendants()) do
+		            local a=d:GetAttribute("MM2Chroma")
+		            if a then
+		                if a=="part" then parts[#parts+1]=d
+		                elseif a=="decal" and d:IsA("Decal") then pcall(function() d.Texture=chromaTex end); decals[#decals+1]=d
+		                elseif a=="fire" then fires[#fires+1]=d end
+		            end
+		        end
+		        if #parts==0 and #decals==0 and #fires==0 then return nil end
+		        return runService.Heartbeat:Connect(function()
+		            local col=chromaLerp(os.clock())
+		            for _,d in ipairs(decals) do d.Color3=col end
+		            local ni=math.floor(os.clock()*1.8)
+		            for i,p in ipairs(parts) do p.Color=chromaColors[(ni+i-1)%#chromaColors+1] end
+		            for _,f in ipairs(fires) do if f:IsA("Fire") then f.Color=col elseif f:IsA("BasePart") then f.Color=col end end
+		        end)
+		    end
+
+		    local weldClasses={WeldConstraint=true,Weld=true,Motor6D=true,RigidConstraint=true,Bone=true,Snap=true,ManualWeld=true,Rotate=true,RotateP=true,RotateV=true}
+		    local function buildNode(nd)
+		        if weldClasses[nd.Class] then return nil end
+		        local inst
+		        if nd.Class=="MeshPart" then
+		            inst=makeMeshPart(nd.Props.MeshId,nd.Props.Size); applyProps(inst,nd.Props,{MeshId=true,Size=true,RelCF=true,CanCollide=true})
+		        else
+		            local ok2,r2=pcall(Instance.new,nd.Class); if not ok2 or not r2 then return nil end
+		            inst=r2; applyProps(inst,nd.Props,{RelCF=true})
+		        end
+		        if nd.Name then pcall(function() inst.Name=nd.Name end) end
+		        tagChroma(inst,nd); return inst
+		    end
+
+		    local function buildChildren(nd,parentInst,container,idMap,parts_list,beams_list)
+		        for _,child in ipairs(nd.Children or {}) do
+		            local inst=buildNode(child)
+		            if inst then
+		                idMap[child.Id]=inst
+		                if inst:IsA("BasePart") then
+		                    inst.Anchored=false;inst.CanCollide=false;inst.CanQuery=false;inst.CanTouch=false;inst.Massless=true
+		                    parts_list[#parts_list+1]={inst=inst,relcf=child.Props.RelCF}; inst.Parent=container
+		                    buildChildren(child,inst,container,idMap,parts_list,beams_list)
+		                elseif inst:IsA("Attachment") then
+		                    if child.Props.RelCF then pcall(function() inst.CFrame=child.Props.RelCF end) end
+		                    inst.Parent=container; buildChildren(child,inst,container,idMap,parts_list,beams_list)
+		                elseif inst:IsA("Beam") or inst:IsA("Trail") then
+		                    inst.Parent=parentInst; beams_list[#beams_list+1]={inst=inst,a0=child.Att0,a1=child.Att1}
+		                    buildChildren(child,inst,container,idMap,parts_list,beams_list)
+		                else inst.Parent=parentInst; buildChildren(child,inst,container,idMap,parts_list,beams_list) end
+		            else buildChildren(child,parentInst,container,idMap,parts_list,beams_list) end
+		        end
+		    end
+
+		    local function buildFromModel(sd)
+		        local model=sd.Model; if not model then return nil end
+		        local root_part
+		        if model.Class=="MeshPart" then root_part=makeMeshPart(model.Props.MeshId,model.Props.Size); applyProps(root_part,model.Props,{MeshId=true,Size=true,RelCF=true,CanCollide=true})
+		        else root_part=Instance.new("Part"); applyProps(root_part,model.Props,{RelCF=true,CanCollide=true}) end
+		        if model.Name then pcall(function() root_part.Name=model.Name end) end
+		        tagChroma(root_part,model)
+		        root_part.Anchored=false;root_part.CanCollide=false;root_part.CanQuery=false;root_part.CanTouch=false;root_part.Massless=true
+		        local idMap={[model.Id]=root_part}; local parts_list,beams_list={},{}
+		        buildChildren(model,root_part,root_part,idMap,parts_list,beams_list)
+		        for _,beam in ipairs(beams_list) do
+		            if beam.a0 and idMap[beam.a0] then pcall(function() beam.inst.Attachment0=idMap[beam.a0] end) end
+		            if beam.a1 and idMap[beam.a1] then pcall(function() beam.inst.Attachment1=idMap[beam.a1] end) end
+		        end
+		        return {root=root_part,parts=parts_list}
+		    end
+
+		    local function buildFromDisplay(sd)
+		        local display=sd.Display or {}; local rootDef,specMeshes,decals,effects=nil,{},{},{}
+		        for _,item in ipairs(display) do
+		            if item.Path=="(root)" then rootDef=item
+		            elseif item.Class=="SpecialMesh" then specMeshes[#specMeshes+1]=item
+		            elseif item.Class=="Decal" or item.Class=="Texture" then decals[#decals+1]=item
+		            elseif ({ParticleEmitter=true,Fire=true,Smoke=true,Sparkles=true})[item.Class] then effects[#effects+1]=item end
+		        end
+		        if not rootDef then return nil end
+		        local root_part
+		        if rootDef.Class=="MeshPart" then root_part=makeMeshPart(rootDef.Props.MeshId,rootDef.Props.Size); applyProps(root_part,rootDef.Props,{MeshId=true,Size=true,CanCollide=true})
+		        else
+		            root_part=Instance.new("Part"); root_part.Size=rootDef.Props.Size or Vector3.one; applyProps(root_part,rootDef.Props,{Size=true,CanCollide=true})
+		            for _,sm in ipairs(specMeshes) do local mesh=Instance.new("SpecialMesh"); mesh.MeshType=Enum.MeshType.FileMesh; applyProps(mesh,sm.Props); mesh.Parent=root_part end
+		        end
+		        root_part.Anchored=false;root_part.CanCollide=false;root_part.CanQuery=false;root_part.CanTouch=false;root_part.Massless=true
+		        if rootDef.Name then pcall(function() root_part.Name=rootDef.Name end) end
+		        for _,d in ipairs(decals) do local dec=Instance.new("Decal"); applyProps(dec,d.Props); if d.Name then pcall(function() dec.Name=d.Name end) end; dec.Parent=root_part end
+		        for _,eff in ipairs(effects) do local ok2,inst=pcall(Instance.new,eff.Class); if ok2 and inst then applyProps(inst,eff.Props); if eff.Name then pcall(function() inst.Name=eff.Name end) end; inst.Parent=root_part end end
+		        return {root=root_part,parts={}}
+		    end
+
+		    local function buildSkinModel(sd)
+		        if sd.Model   then return buildFromModel(sd)   end
+		        if sd.Display then return buildFromDisplay(sd) end
+		        return nil
+		    end
+
+		    local function placeAndWeld(built,cf)
+		        pcall(function() built.root.CFrame=cf end)
+		        for _,p in ipairs(built.parts) do
+		            if p.relcf then pcall(function() p.inst.CFrame=cf*p.relcf end) end
+		            local wc=Instance.new("WeldConstraint"); wc.Part0=p.inst; wc.Part1=built.root; wc.Parent=p.inst
+		        end
+		        return built.root
+		    end
+
+		    local function hideInst(list,inst)
+		        if inst:IsA("BasePart") or inst:IsA("Decal") then list[#list+1]={inst=inst,prop="Transparency",val=inst.Transparency}; pcall(function() inst.Transparency=1 end)
+		        elseif inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam") or inst:IsA("Fire") or inst:IsA("Smoke") or inst:IsA("Sparkles") then
+		            list[#list+1]={inst=inst,prop="Enabled",val=inst.Enabled}; pcall(function() inst.Enabled=false end) end
+		    end
+		    local function restoreHidden(list) for _,h in ipairs(list) do pcall(function() h.inst[h.prop]=h.val end) end end
+		    local function lockHidden(list)
+		        local conns={}
+		        for _,h in ipairs(list) do
+		            local inst,prop=h.inst,h.prop
+		            conns[#conns+1]=inst:GetPropertyChangedSignal(prop):Connect(function()
+		                if prop=="Enabled" then if inst.Enabled then inst.Enabled=false end
+		                elseif inst.Transparency~=1 then inst.Transparency=1 end
+		            end)
+		        end; return conns
+		    end
+		    local function disconnectConns(c) for _,v in ipairs(c or {}) do pcall(function() v:Disconnect() end) end end
+
+		    local function getSkinMeshId(sd)
+		        if sd.Model then
+		            local m=sd.Model; if m.Class=="MeshPart" then return trimStr(m.Props.MeshId or "") end
+		            for _,c in ipairs(m.Children or {}) do if c.Class=="SpecialMesh" then return trimStr(c.Props.MeshId or "") end end
+		            return ""
+		        end
+		        for _,d in ipairs(sd.Display or {}) do
+		            if d.Path=="(root)" and d.Class=="MeshPart" then return trimStr(d.Props.MeshId or "") end
+		            if d.Class=="SpecialMesh" then return trimStr(d.Props.MeshId or "") end
+		        end; return ""
+		    end
+		    local function getMeshId(part)
+		        if not part then return "" end
+		        if part:IsA("MeshPart") then return trimStr(part.MeshId or "") end
+		        local sm=part:FindFirstChildWhichIsA("SpecialMesh",true); return sm and trimStr(sm.MeshId or "") or ""
+		    end
+
+		    local gripOffsets={
+		        Gun_ZYX=CFrame.new(0.12991,-3e-05,0.075,1,0,0,0,0.70713,0.70708,0,-0.70708,0.70713),
+		        Gun_ZXY=CFrame.new(0.12991,0,0.07501,2e-05,-0.5,-0.86603,1,-4e-05,5e-05,-6e-05,-0.86603,0.5),
+		        Gun_XYZ=CFrame.new(-0.22989,0.09821,0.1,1e-05,0.98481,-0.17362,-1e-05,0.17362,0.98481,1,-1e-05,1e-05),
+		        Knife_YXZ=CFrame.new(0,0,0,-0.0446,-0.00031,-0.99901,0.03549,0.99937,-0.00189,0.99837,-0.03553,-0.04456),
+		        Knife_ZYX=CFrame.new(0.00151,-0.12701,-0.15448,-0.99867,0.03727,0.03568,-0.04098,-0.15276,-0.98741,-0.03135,-0.98756,0.15409),
+		        Knife_ZXY=CFrame.new(0.00151,-0.12701,-0.15448,-0.99867,0.03727,0.03568,-0.04098,-0.15276,-0.98741,-0.03135,-0.98756,0.15409),
+		    }
+		    local function sortAxes(sVec)
+		        if not sVec then return nil end
+		        local a={{sVec.X,"X"},{sVec.Y,"Y"},{sVec.Z,"Z"}}; table.sort(a,function(x,y) return x[1]>y[1] end)
+		        return a[1][2]..a[2][2]..a[3][2]
+		    end
+		    local function getSkinSize(sd)
+		        if sd.Model then return sd.Model.Props and sd.Model.Props.Size end
+		        for _,d in ipairs(sd.Display or {}) do if d.Path=="(root)" then return d.Props and d.Props.Size end end
+		    end
+		    local function findCustomAttCF(node)
+		        for _,c in ipairs(node.Children or {}) do
+		            if c.Class=="Attachment" and c.Name=="CustomAttachment" and c.Props and c.Props.RelCF then return c.Props.RelCF end
+		            local r=findCustomAttCF(c); if r then return r end
+		        end
+		    end
+		    local learnedGrips=_G.__MM2VizLearned or {}; _G.__MM2VizLearned=learnedGrips
+		    local function learnGrip(part)
+		        local mid=getMeshId(part); local att=part:FindFirstChild("CustomAttachment") or part:FindFirstChildWhichIsA("Attachment")
+		        if mid~="" and att then learnedGrips[mid]=att.CFrame end
+		    end
+		    local function getGripOffset(key,sd,slotType)
+		        if sd.Model then return findCustomAttCF(sd.Model) or identCF end
+		        local smid=getSkinMeshId(sd)
+		        if smid~="" and learnedGrips[smid] then return learnedGrips[smid] end
+		        local ax=sortAxes(getSkinSize(sd)); return ax and gripOffsets[(type(weapons[key])=="table" and weapons[key].ItemType or slotType).."_"..ax] or identCF
+		    end
+		    local function getDisplayGripCF(dispRef,gripOff)
+		        local att=dispRef:FindFirstChild("CustomAttachment") or dispRef:FindFirstChildWhichIsA("Attachment")
+		        return dispRef.CFrame*(att and att.CFrame or identCF)*gripOff:Inverse()
+		    end
+
+		    local overlayState={}; local equippedSkins={}; local slotVer={Knife=0,Gun=0}
+
+		    local function clearSlot(slotType)
+		        local st=overlayState[slotType]; if not st then return end
+		        if st.chroma then pcall(function() st.chroma:Disconnect() end) end
+		        if st.overlay then pcall(function() st.overlay:Destroy() end) end
+		        disconnectConns(st.guards); restoreHidden(st.hidden); overlayState[slotType]=nil
+		    end
+
+		    local function getDisplayRef(slotType)
+		        local c2=localPlayer.Character; if not c2 then return nil end
+		        local ov=c2:FindFirstChild("DisplayRef"..slotType); return ov and ov.Value or nil
+		    end
+		    local function waitDisplayRef(slotType,t)
+		        local dl=os.clock()+(t or 1.5)
+		        while os.clock()<dl do local d=getDisplayRef(slotType); if d then return d end; task.wait(0.05) end
+		        return getDisplayRef(slotType)
+		    end
+
+		    local function applyOverlay(slotType,skinKey)
+		        if overlayState[slotType] and equippedSkins[slotType]==skinKey and skinKey~=nil then return end
+		        slotVer[slotType]=(slotVer[slotType] or 0)+1; local ver=slotVer[slotType]
+		        clearSlot(slotType); equippedSkins[slotType]=skinKey
+		        local sd=skinKey and MESHES[skinKey]; if not sd then return end
+		        local dr=getDisplayRef(slotType) or waitDisplayRef(slotType,1.5)
+		        if slotVer[slotType]~=ver then return end; if not dr then return end
+		        learnGrip(dr)
+		        if getMeshId(dr)==getSkinMeshId(sd) and getMeshId(dr)~="" then return end
+		        local gripCF=getGripOffset(skinKey,sd,slotType)
+		        local hidden={}; hideInst(hidden,dr); for _,d in ipairs(dr:GetDescendants()) do hideInst(hidden,d) end
+		        local built=buildSkinModel(sd)
+		        if not built or not built.root or slotVer[slotType]~=ver or not dr.Parent then restoreHidden(hidden); if built and built.root then built.root:Destroy() end; return end
+		        local placed=placeAndWeld(built,getDisplayGripCF(dr,gripCF))
+		        placed:SetAttribute("MM2VizOverlay",true); placed:SetAttribute("MM2VizSlot",slotType); placed.Parent=dr.Parent or dr
+		        local wc=Instance.new("WeldConstraint"); wc.Part0=placed; wc.Part1=dr; wc.Parent=placed
+		        local cc=isChromaSkin(skinKey,sd) and startChroma(placed) or nil
+		        overlayState[slotType]={overlay=placed,hidden=hidden,chroma=cc,guards=lockHidden(hidden)}
+		    end
+
+		    -- tool handle overlay
+		    local toolOverState={}
+		    local function applyToolOverlay(tool,slotType)
+		        if toolOverState[tool] then return end
+		        local handle=tool:FindFirstChild("Handle") or tool:WaitForChild("Handle",5); if not handle then return end
+		        local sk=ProfileData.Weapons.Equipped[slotType]; local sd=sk and MESHES[sk]; if not sd then return end
+		        learnGrip(handle)
+		        local built=buildSkinModel(sd); if not built or not built.root then return end
+		        local hidden={}; hideInst(hidden,handle); for _,d in ipairs(handle:GetDescendants()) do hideInst(hidden,d) end
+		        placeAndWeld(built,handle.CFrame*getGripOffset(sk,sd,slotType)); built.root.Parent=handle
+		        local wc=Instance.new("WeldConstraint"); wc.Part0=built.root; wc.Part1=handle; wc.Parent=built.root
+		        local cc=isChromaSkin(sk,sd) and startChroma(built.root) or nil
+		        toolOverState[tool]={overlay=built.root,hidden=hidden,chroma=cc,guards=lockHidden(hidden)}
+		    end
+		    local function removeToolOverlay(tool)
+		        local st=toolOverState[tool]; if not st then return end
+		        if st.chroma then pcall(function() st.chroma:Disconnect() end) end
+		        if st.overlay then pcall(function() st.overlay:Destroy() end) end
+		        disconnectConns(st.guards); restoreHidden(st.hidden); toolOverState[tool]=nil
+		    end
+		    local function isLocalTool(tool)
+		        if tool:IsDescendantOf(localPlayer) then return true end
+		        local c2=localPlayer.Character; return c2~=nil and tool:IsDescendantOf(c2)
+		    end
+
+		    -- baseline
+		    if not _G.__MM2VizBaseline then
+		        local bl={}; for k,v in pairs(ProfileData.Weapons.Owned) do bl[k]=v end; _G.__MM2VizBaseline=bl
+		    end
+		    if not _G.__MM2VizBaselineEq then _G.__MM2VizBaselineEq={Knife=ProfileData.Weapons.Equipped.Knife,Gun=ProfileData.Weapons.Equipped.Gun} end
+		    local mM2VizBaseline=_G.__MM2VizBaseline; local mM2VizBaselineEq=_G.__MM2VizBaselineEq
+
+		    local function spawnSkin(key,n)
+		        local owned=ProfileData.Weapons.Owned; owned[key]=(owned[key] or 0)+(n or 1)
+		        pcall(function() invDataChanged:Fire("Weapons",key,owned[key]) end)
+		    end
+		    local function despawnAll()
+		        local owned=ProfileData.Weapons.Owned
+		        for k in pairs(MESHES) do local bl=mM2VizBaseline[k]; if owned[k]~=bl then owned[k]=bl; pcall(function() invDataChanged:Fire("Weapons",k,owned[k] or 0) end) end end
+		        for _,slotType in ipairs({"Knife","Gun"}) do
+		            local eq=ProfileData.Weapons.Equipped[slotType]
+		            if eq and owned[eq]==nil then
+		                local fb=mM2VizBaselineEq[slotType]
+		                if not(fb and owned[fb]) then fb=nil; for k in pairs(owned) do local wd=weapons[k]; if type(wd)=="table" and wd.ItemType==slotType then fb=k; break end end end
+		                if not fb then fb=slotType=="Knife" and "DefaultKnife" or "DefaultGun" end
+		                ProfileData.Weapons.Equipped[slotType]=fb; pcall(function() EquipService.EquippedChanged:Fire(slotType,fb) end)
+		            end
+		        end
+		    end
+
+		    -- sorted list
+		    local skinList={}
+		    for k in pairs(MESHES) do
+		        local wd=weapons[k]; skinList[#skinList+1]={key=k,name=type(wd)=="table" and wd.ItemName or k,type=type(wd)=="table" and wd.ItemType or "",rarity=type(wd)=="table" and wd.Rarity or "",chroma=isChromaSkin(k,MESHES[k])}
+		    end
+		    table.sort(skinList,function(a,b) if a.type~=b.type then return a.type<b.type end; if a.rarity~=b.rarity then return a.rarity<b.rarity end; return a.name:lower()<b.name:lower() end)
+
+		    -- ---- รายการสกินสำหรับตัวเลือกแบบการ์ดรูปของ rvx (รูปดึงแบบเดียวกับ Onyx) ----
+		    -- รูปมาจาก weapons[key].Image / weapons[key].ItemID ก่อน แล้วค่อยใช้ Meta ของสกิน (ตัว Chroma ใช้ Meta ของสกินฐาน)
+		    local function thumb(id)
+		        return ("rbxthumb://type=Asset&w=150&h=150&id=%s"):format(("%.0f"):format(tonumber(id) or 0))
+		    end
+		    local function chromaBase(key) return key:match("^(.-)Chroma$") or key:match("^Chroma(.+)$") end
+		    local function metaImage(key)
+		        local base = chromaBase(key)
+		        local meta = (base and MESHES[base] and MESHES[base].Meta) or (MESHES[key] and MESHES[key].Meta)
+		        if not meta then return nil end
+		        if meta.ItemID then return thumb(meta.ItemID) end
+		        return meta.Image
+		    end
+		    local function skinImage(key)
+		        local wd = weapons[key]
+		        if type(wd) == "table" then
+		            local image = type(wd.Image) == "string" and wd.Image or nil
+		            if image and (image:find("rbxassetid") or image:find("rbxthumb")) then return image end
+		            if image then
+		                local id = image:match("[Aa]sset[Ii][Dd]=(%d+)") or image:match("[?&]id=(%d+)")
+		                if id then return thumb(id) end
+		            end
+		            if tonumber(wd.ItemID) then return thumb(wd.ItemID) end
+		        end
+		        return metaImage(key) or ""
+		    end
+
+		    local rarityRank = { Ancient = 1, Godly = 2 }
+		    local ordered = {}
+		    for _, item in ipairs(skinList) do ordered[#ordered + 1] = item end
+		    table.sort(ordered, function(a, b)
+		        local ra, rb = rarityRank[a.rarity] or 3, rarityRank[b.rarity] or 3
+		        if ra ~= rb then return ra < rb end
+		        return a.name:lower() < b.name:lower()
+		    end)
+		    local options, byKey = {}, {}
+		    for _, item in ipairs(ordered) do
+		        byKey[item.key] = item
+		        options[#options + 1] = {
+		            id = item.key, title = item.name,
+		            sub = item.rarity .. " " .. item.type .. (item.chroma and "  •  Chroma" or ""),
+		            image = skinImage(item.key),
+		        }
+		    end
+		    MM2Viz.api = { list = ordered, byKey = byKey, options = options, spawn = spawnSkin, despawnAll = despawnAll }
+
+		    -- equip polling
+		    local pollState={Knife=nil,Gun=nil}
+		    pcall(function() pollState.Knife=ProfileData.Weapons.Equipped.Knife; pollState.Gun=ProfileData.Weapons.Equipped.Gun end)
+
+		    task.spawn(function()
+		        for _,slotType in ipairs({"Knife","Gun"}) do
+		            local sk=ProfileData.Weapons.Equipped[slotType]; if sk then task.spawn(applyOverlay,slotType,sk) end
+		        end
+		        while MM2Viz.active do
+		            for _,slotType in ipairs({"Knife","Gun"}) do
+		                local sk; pcall(function() sk=ProfileData.Weapons.Equipped[slotType] end)
+		                if sk~=pollState[slotType] then
+		                    pollState[slotType]=sk; task.spawn(applyOverlay,slotType,sk)
+		                    for _,tool in ipairs(collectionService:GetTagged(slotType=="Gun" and "Weapon_Gun" or "Weapon_Knife")) do
+		                        if isLocalTool(tool) then task.spawn(function() removeToolOverlay(tool); applyToolOverlay(tool,slotType) end) end
+		                    end
+		                end
+		            end
+		            task.wait(0.1)
+		        end
+		    end)
+
+		    local connEq=EquipService.EquippedChanged.Event:Connect(function(slotType,skinKey)
+		        if slotType=="Knife" or slotType=="Gun" then pollState[slotType]=skinKey; task.spawn(applyOverlay,slotType,skinKey) end
+		    end)
+		    table.insert(MM2Viz.conns,connEq)
+
+		    local function watchChar(char2)
+		        local c2=char2.ChildAdded:Connect(function(child)
+		            if child.Name=="DisplayRefKnife" or child.Name=="DisplayRefGun" then
+		                local slotType=child.Name=="DisplayRefKnife" and "Knife" or "Gun"
+		                task.delay(0.2,function()
+		                    local sk=equippedSkins[slotType]; if sk then overlayState[slotType]=nil; applyOverlay(slotType,sk) end
+		                end)
+		            end
+		        end); table.insert(MM2Viz.conns,c2)
+		    end
+		    if localPlayer.Character then watchChar(localPlayer.Character) end
+		    local connChar=localPlayer.CharacterAdded:Connect(function(char2)
+		        for _,slotType in ipairs({"Knife","Gun"}) do
+		            local st=overlayState[slotType]; if st and st.overlay then pcall(function() st.overlay:Destroy() end) end; overlayState[slotType]=nil
+		        end; toolOverState={}; watchChar(char2)
+		        task.delay(1,function() for _,slotType in ipairs({"Knife","Gun"}) do local sk=equippedSkins[slotType]; if sk then applyOverlay(slotType,sk) end end end)
+		    end)
+		    table.insert(MM2Viz.conns,connChar)
+
+		    for _,tag in ipairs({"Weapon_Gun","Weapon_Knife"}) do
+		        local slotType=tag=="Weapon_Gun" and "Gun" or "Knife"
+		        for _,tool in ipairs(collectionService:GetTagged(tag)) do if isLocalTool(tool) then task.spawn(applyToolOverlay,tool,slotType) end end
+		        table.insert(MM2Viz.conns,collectionService:GetInstanceAddedSignal(tag):Connect(function(tool) if isLocalTool(tool) then task.spawn(applyToolOverlay,tool,slotType) end end))
+		        table.insert(MM2Viz.conns,collectionService:GetInstanceRemovedSignal(tag):Connect(function(tool) removeToolOverlay(tool) end))
+		    end
+
+		    if MM2Viz.ui then pcall(MM2Viz.ui.ready, MM2Viz.api) end
+		end
+
+
+		local skinK = makeKit(Pages.skin)
+		skinK.section("// สกินพิเศษ (สกินของเกมจริง เห็นแค่เรา)", "// SPECIAL SKINS (real game skins, only you see them)", false)
+		local vizStatus = skinK.status("ปิดอยู่ เปิดสวิตช์เพื่อโหลดรายการสกิน (ครั้งแรกจะโหลดไฟล์ weapon.lua จาก GitHub ถ้าไม่มีในเครื่อง)",
+			"Off. Turn the switch on to load the skin list (the first time it downloads weapon.lua from GitHub if it is not saved locally)", 56)
+		skinK.toggle("เปิดตัวแสดงสกินพิเศษ", "Enable special skins", false, function(v)
+			if v then task.spawn(mm2vizStart) else mm2vizDestroy() end
+		end)
+		skinK.buttons({
+			{"เพิ่มสกินพิเศษทั้งหมด", "Add all special skins", function()
+				local api = MM2Viz.api
+				if not api then toast("ยังไม่ได้โหลดรายการสกิน", "Skin list is not loaded yet") return end
+				task.spawn(function()
+					for i, item in ipairs(api.list) do
+						pcall(api.spawn, item.key, 1)
+						if i % 25 == 0 then task.wait() end
+					end
+					toast("เพิ่มสกิน " .. #api.list .. " รายการ ไปสวมจากคลัง", "Added " .. #api.list .. " skins: equip them from your inventory")
+				end)
+			end},
+			{"ลบสกินที่เพิ่ม", "Remove added skins", function()
+				if MM2Viz.api then pcall(MM2Viz.api.despawnAll) end
+				toast("ลบสกินที่เพิ่มแล้ว", "Removed the added skins")
+			end},
+		})
+		local search, typeFilter = "", "All"
+		local vizHolder = skinK.container()
+		local vizGrid = new("Frame", {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, BorderSizePixel = 0}, vizHolder)
+		new("UIPadding", {PaddingBottom = UDim.new(0, 4)}, vizGrid)
+		new("UIGridLayout", {CellSize = UDim2.new(1 / 3, -6, 0, 104), CellPadding = UDim2.fromOffset(8, 8), SortOrder = Enum.SortOrder.LayoutOrder}, vizGrid)
+		local VIZ_MAX = 24 -- การ์ดที่แสดงพร้อมกัน (รูปเยอะจะแลค) ใช้ค้นหา/ตัวกรองเพื่อหาอันอื่น
+		local function vizRender()
+			for _, c in ipairs(vizGrid:GetChildren()) do
+				if c:IsA("TextButton") then c:Destroy() end
+			end
+			local api = MM2Viz.api
+			if not api then return end
+			local q, n = string.lower(search), 0
+			for _, item in ipairs(api.list) do
+				if (typeFilter == "All" or item.type == typeFilter)
+					and (q == "" or string.find(string.lower(item.name), q, 1, true) or string.find(string.lower(item.key), q, 1, true) or string.find(string.lower(item.rarity), q, 1, true)) then
+					n += 1
+					if n > VIZ_MAX then break end
+					local card = new("TextButton", {LayoutOrder = n, BackgroundColor3 = C.card, BackgroundTransparency = 0.15, AutoButtonColor = false, Text = "", BorderSizePixel = 0}, vizGrid)
+					corner(card, 13)
+					stroke(card, C.line, 0.55, 1)
+					local opt = api.options[1] and nil
+					new("ImageLabel", {AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 6), Size = UDim2.new(1, -16, 1, -34), BackgroundTransparency = 1,
+						BorderSizePixel = 0, ScaleType = Enum.ScaleType.Fit, Image = (function() for _, o in ipairs(api.options) do if o.id == item.key then return o.image end end return "" end)()}, card)
+					new("TextLabel", {AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 4, 1, -3), Size = UDim2.new(1, -8, 0, 24), BackgroundTransparency = 1, Font = F.bold, TextSize = 10,
+						TextColor3 = item.chroma and Color3.fromRGB(255, 200, 80) or C.text, TextWrapped = true, TextTruncate = Enum.TextTruncate.AtEnd, Text = item.name .. " (" .. item.rarity .. ")"}, card)
+					card.MouseButton1Click:Connect(function()
+						sfx("click", nil, 1.6)
+						local ok = pcall(api.spawn, item.key, 1)
+						if ok then toast(item.name .. " เพิ่มแล้ว ไปสวมจากคลัง", item.name .. " added: equip it from your inventory")
+						else toast("เพิ่มสกินไม่ได้: " .. item.name, "Could not add " .. item.name) end
+					end)
+				end
+			end
+		end
+		skinK.input("ค้นหาสกิน (ชื่อ/ความหายาก)", "Search skins (name / rarity)", "", "เช่น Chroma, Godly", function(t)
+			search = tostring(t)
+			vizRender()
+		end)
+		skinK.buttons({
+			{"ทั้งหมด", "All", function() typeFilter = "All" vizRender() end},
+			{"มีด", "Knife", function() typeFilter = "Knife" vizRender() end},
+			{"ปืน", "Gun", function() typeFilter = "Gun" vizRender() end},
+		})
+		MM2Viz.ui = {
+			ready = function(api)
+				vizStatus(("โหลดแล้ว %d สกิน กดการ์ดเพื่อเพิ่มเข้าคลัง แล้วไปสวมตามปกติ (แสดง %d ช่องแรกที่ตรงกับตัวกรอง)"):format(#api.list, VIZ_MAX),
+					("%d skins loaded. Tap a card to add it to your inventory, then equip it normally (first %d matches shown)"):format(#api.list, VIZ_MAX))
+				vizRender()
+			end,
+			cleared = function()
+				vizStatus("ปิดอยู่", "Off")
+				vizRender()
+			end,
+		}
+		onCleanup(mm2vizDestroy)
+	end
+
+
 	local function buildWeaponSkins()
 		local function addRows(K, S, th, en)
 			K.section("// " .. th, "// " .. en)
@@ -8562,7 +9451,8 @@ Shared.knifeSkin = knife -- the thrown-knife overlay and the throw sound use thi
 	guard("anim", buildAnim)
 	guard("extras", buildExtras)
 	guard("extras2", buildExtras2)
-	guard("skins", buildWeaponSkins)
+guard("skins", buildWeaponSkins)
+	guard("imported", buildImported)
 end
 
 
