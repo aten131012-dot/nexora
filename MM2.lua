@@ -4505,12 +4505,8 @@ mkFloatBtn(fgui, -14, "Murderer", function() task.spawn(throwAtNearest) end, "TH
 			if not silentAim then aim = aimBase end
 			-- ยิงทะลุ: ShootGun ไม่ได้ส่งจุดเริ่มกระสุน เซิร์ฟเวอร์ยิงจากตัวเรา การขยับ origin ฝั่งเราเลยไม่มีผล (ของเดิมพังตรงนี้)
 			-- วิธีใหม่: ถ้ามีกำแพงคั่น วาร์ปไปจุดข้างเป้าที่ยิงถึง รอให้เซิร์ฟเวอร์เห็นตำแหน่ง ยิง แล้ววาร์ปกลับ
-			-- วิธีของ RVX: ถ้ามีรีโมท Shoot บนปืน ยิงด้วยจุดเริ่มกระสุนที่ติดหลังตัวเป้า (3 นัด: ตรง/สูง 1/ต่ำ 1) ไม่ต้องวาร์ป
-			local rvxRemote = wallbang and tool:FindFirstChild("Shoot")
-			if rvxRemote and not (rvxRemote:IsA("RemoteEvent")) then rvxRemote = nil end
-			local useRvx = rvxRemote and not Aim.clear(origin, aim)
 			local spot
-			if wallbang and not useRvx and not Aim.clear(origin, aim) then spot = openSpot(tr, aim, myRoot.Position) end
+			if wallbang and not Aim.clear(origin, aim) then spot = openSpot(tr, aim, myRoot.Position) end
 			-- ห้ามยิงถ้ามีคนที่ไม่ใช่ฆาตกรยืนขวางเส้นยิง (กันกระสุนโดนคนดี)
 			if safeShoot and Aim.blockedByInnocent(origin, aim, tp) then
 				lastShot = 0
@@ -4521,15 +4517,7 @@ mkFloatBtn(fgui, -14, "Murderer", function() task.spawn(throwAtNearest) end, "TH
 				pcall(function() myRoot.CFrame = CFrame.lookAt(myRoot.Position, Vector3.new(aim.X, myRoot.Position.Y, aim.Z)) end)
 			end
 			local ok, how
-			if useRvx then
-				local back = -tr.CFrame.LookVector * 3
-				local fired = 0
-				for _, dy in ipairs({0, 1, -1}) do
-					local pos = aim + Vector3.new(0, dy, 0)
-					if pcall(function() rvxRemote:FireServer(CFrame.new(pos + back, pos), CFrame.new(pos)) end) then fired += 1 end
-				end
-				ok, how = fired > 0, "wallbang RVX"
-			elseif spot then
+			if spot then
 				local home = myRoot.CFrame
 				local okc, fired, name = pcall(function()
 					warpCF(spot)
@@ -4592,7 +4580,7 @@ local holdId, repeated = 0, false
 
 		K.section("// ยิงฆาตกร", "// SHOOT MURDERER")
 		K.toggle("ปุ่มลอย (ขวาจอ) กดแล้วยิงฆาตกร", "Floating button: shoot the murderer", false, setShootBtn)
-		K.toggle("ยิงทะลุ (แบบ RVX: ถ้ามีกำแพงคั่น ยิง 3 นัดด้วยจุดเริ่มกระสุนติดหลังเป้า ไม่วาร์ป)", "Shoot through walls (RVX method: if blocked, 3 shots with the bullet origin placed behind the target, no warp)", false, function(v) wallbang = v end)
+		K.toggle("ยิงทะลุ (ถ้ามีกำแพงคั่น วาร์ปไปข้างฆาตกรแว้บเดียว ยิง แล้วกลับ)", "Shoot through walls (if blocked: brief warp beside the murderer, shoot, return)", false, function(v) wallbang = v end)
 		-- auto shoot settings: delay between checks, max range to the murderer (0 = unlimited), optional wall check (off = old behaviour)
 		local autoDelay, autoRange, autoLos = 0.1, 0, false
 		local function autoGate()
@@ -8272,12 +8260,6 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 		{"72295080", "72295080"},
 		{"84708805800622", "84708805800622"},
 		{"11840815224", "11840815224"},
-		{"8563047549", "8563047549"},
-		{"560402797", "560402797"},
-		{"10154175130", "10154175130"},
-		{"16618097044", "16618097044"},
-		{"1686099035", "1686099035"},
-		{"10538558408", "10538558408"},
 	}
 	local TINT_OPTIONS = {"Original", "Silver", "Gold", "Red", "Blue", "Green", "Purple", "Black", "Chroma"}
 	local TINT_COLORS = {
@@ -9586,16 +9568,7 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 		            image = skinImage(item.key),
 		        }
 		    end
-		    local function equipSkin(key)
-		        local wd = weapons[key]
-		        local slot = type(wd) == "table" and wd.ItemType or nil
-		        if slot ~= "Knife" and slot ~= "Gun" then return false end
-		        spawnSkin(key, 1)
-		        ProfileData.Weapons.Equipped[slot] = key
-		        pcall(function() EquipService.EquippedChanged:Fire(slot, key) end)
-		        return true
-		    end
-		    MM2Viz.api = { list = ordered, byKey = byKey, options = options, spawn = spawnSkin, equip = equipSkin, despawnAll = despawnAll }
+		    MM2Viz.api = { list = ordered, byKey = byKey, options = options, spawn = spawnSkin, despawnAll = despawnAll }
 
 		    -- equip polling
 		    local pollState={Knife=nil,Gun=nil}
@@ -9706,9 +9679,9 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 						TextColor3 = item.chroma and Color3.fromRGB(255, 200, 80) or C.text, TextWrapped = true, TextTruncate = Enum.TextTruncate.AtEnd, Text = item.name .. " (" .. item.rarity .. ")"}, card)
 					card.MouseButton1Click:Connect(function()
 						sfx("click", nil, 1.6)
-						local ok, res = pcall(api.equip, item.key)
-						if ok and res then toast("สวม " .. item.name .. " แล้ว (เห็นแค่เรา)", "Equipped " .. item.name .. " (only you see it)")
-						else toast("สวมสกินไม่ได้: " .. item.name, "Could not equip " .. item.name) end
+						local ok = pcall(api.spawn, item.key, 1)
+						if ok then toast(item.name .. " เพิ่มแล้ว ไปสวมจากคลัง", item.name .. " added: equip it from your inventory")
+						else toast("เพิ่มสกินไม่ได้: " .. item.name, "Could not add " .. item.name) end
 					end)
 				end
 			end
@@ -9724,8 +9697,8 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 		})
 		MM2Viz.ui = {
 			ready = function(api)
-				vizStatus(("โหลดแล้ว %d สกิน กดการ์ดเพื่อสวมทันที (แสดง %d ช่องแรกที่ตรงกับตัวกรอง)"):format(#api.list, VIZ_MAX),
-					("%d skins loaded. Tap a card to equip it instantly (first %d matches shown)"):format(#api.list, VIZ_MAX))
+				vizStatus(("โหลดแล้ว %d สกิน กดการ์ดเพื่อเพิ่มเข้าคลัง แล้วไปสวมตามปกติ (แสดง %d ช่องแรกที่ตรงกับตัวกรอง)"):format(#api.list, VIZ_MAX),
+					("%d skins loaded. Tap a card to add it to your inventory, then equip it normally (first %d matches shown)"):format(#api.list, VIZ_MAX))
 				vizRender()
 			end,
 			cleared = function()
