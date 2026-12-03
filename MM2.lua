@@ -3118,24 +3118,60 @@ local function buildGames(Hub)
 			end)
 		end
 
-		-- ดูดปืนเข้าตัว: ย้ายปืนมาที่ตัวเราแล้วแตะ (ไม่ต้องวาร์ป) ผลฝั่งเซิร์ฟเวอร์ขึ้นกับเกม ยังไม่ได้ทดสอบกับเกมจริง
+		-- ดูดปืน: ปืนบินมาหาเราเอง ตัวเราไม่ขยับเลย (ไม่วาร์ป)
+		-- ปืนถูกตรึงทีละเฟรมตอนบิน (ความเร็วศูนย์ ไม่ตกทะลุพื้น) ไม่แตะการชนของตัวเรา แล้วแตะตัวเราจนได้ปืนหรือหมดเวลา
+		-- ถ้าหมดเวลาโดยไม่ได้ปืน: ส่งปืนกลับที่เดิมก่อนค่อยคืนการชน (กันปืนจมตัวแล้วดันเราลอย) ผลฝั่งเซิร์ฟเวอร์ขึ้นกับเกม ยังไม่ได้ทดสอบ
+		local pulling = false
 		local function pullGun()
-			local part = gunPart(findGunDrop())
+			if pulling then return true end
+			local d = findGunDrop()
+			local part = gunPart(d)
 			local _, hum, root = myParts()
-			if not (part and root and hum) or hum.Health <= 0 then return false end
--- the gun used to be dropped INSIDE our body while solid, and the physics engine shoved us upward: make it non-solid first,
-				-- kill any velocity, and put it at our feet so nothing collides with the character
-				for _, d in ipairs(part.Parent and part.Parent:IsA("Model") and part.Parent:GetDescendants() or {part}) do
-					if d:IsA("BasePart") then d.CanCollide = false end
-				end
-				part.CanCollide = false
-				part.AssemblyLinearVelocity = Vector3.zero
-				part.AssemblyAngularVelocity = Vector3.zero
-				part.CFrame = root.CFrame * CFrame.new(0, -2.5, 0)
-				if fti then
-				pcall(fti, root, part, 0)
-				pcall(fti, root, part, 1)
+			if not (d and part and root and hum) or hum.Health <= 0 then return false end
+			pulling = true
+			local isModel = d:IsA("Model")
+			local homePivot = isModel and d:GetPivot() or part.CFrame
+			local saved = {}
+			local function collect(x)
+				if x:IsA("BasePart") then saved[x] = x.CanCollide end
 			end
+			collect(d)
+			for _, x in ipairs(d:GetDescendants()) do collect(x) end
+			for x in pairs(saved) do x.CanCollide = false end
+			local function place(cf)
+				if isModel then d:PivotTo(cf) else part.CFrame = cf end
+				for x in pairs(saved) do
+					if x.Parent then
+						x.AssemblyLinearVelocity = Vector3.zero
+						x.AssemblyAngularVelocity = Vector3.zero
+					end
+				end
+			end
+			local t0, lastTouch, conn = os.clock(), 0, nil
+			local function finish(gotIt)
+				if conn then conn:Disconnect() conn = nil end
+				if not gotIt and d.Parent then place(homePivot) end
+				for x, c in pairs(saved) do
+					if x.Parent then x.CanCollide = c end
+				end
+				pulling = false
+			end
+			conn = RunService.Heartbeat:Connect(function(dt)
+				local _, h2, r2 = myParts()
+				if hasTool(LocalPlayer, CFG.GUN_TOOL) or not part.Parent or not d.Parent then return finish(true) end
+				if not (h2 and r2) or h2.Health <= 0 or os.clock() - t0 > 2.5 then return finish(false) end
+				local cur = isModel and d:GetPivot() or part.CFrame
+				local goal = r2.Position
+				local dist = (goal - cur.Position).Magnitude
+				local alpha = 1 - (0.6 ^ (dt * 60)) -- same pull speed at any frame rate
+				local pos = (dist < 2.5) and goal or cur.Position:Lerp(goal, alpha)
+				place(CFrame.new(pos) * cur.Rotation)
+				if fti and dist < 6 and os.clock() - lastTouch > 0.1 then
+					lastTouch = os.clock()
+					pcall(fti, r2, part, 0)
+					pcall(fti, r2, part, 1)
+				end
+			end)
 			return true
 		end
 Shared.pull = pullGun -- hotkey (see Imported)
@@ -3539,6 +3575,32 @@ Shared.pull = pullGun -- hotkey (see Imported)
 			if hit and aim.Y < hit.Position.Y + 2.5 then aim = Vector3.new(aim.X, hit.Position.Y + 2.5, aim.Z) end
 		end
 		return aim, t, speed
+	end
+
+	-- ===== เล็งปืนให้แม่น =====
+	-- ปืนเป็นแบบยิงโดนทันที (ไม่มีเวลากระสุนบิน) เลยนำเป้าแค่ช่วงปิง + หน่วงการแสดงผล ไม่บวก ระยะ/ความเร็วกระสุน เหมือนของเดิม
+	-- ความเร็วเป้าใช้ตำแหน่งจริงย้อนหลัง (histVelocity) ไม่ใช้ AssemblyLinearVelocity ที่นิ่ง/กระตุก เล็งกลางลำตัวเพราะโดนง่ายกว่าหัวตอนเป้าขยับ
+	-- (ข้อสมมติเรื่องยิงโดนทันทีและช่วงหน่วง 0.05 วิ ยังไม่ได้ยืนยันกับเกมจริง ปรับความแรงได้ที่สไลเดอร์)
+	Aim.gun = {lead = 1, extra = 0.05}
+	function Aim.gunPoint(tr, tp)
+		local ch = tp and tp.Character
+		local part = ch and (ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("Torso"))
+		return (part and part.Position) or (tr.Position + Vector3.new(0, 0.5, 0))
+	end
+	-- คืน (จุดเล็งที่นำแล้ว, จุดกลางลำตัวตอนนี้)
+	function Aim.gunLead(tr, tp)
+		local base = Aim.gunPoint(tr, tp)
+		local v = histVelocity(tr, tp)
+		local hum = tp and tp.Character and tp.Character:FindFirstChildOfClass("Humanoid")
+		local grounded = hum ~= nil and hum.FloorMaterial ~= Enum.Material.Air
+		if grounded then v = Vector3.new(v.X, 0, v.Z) end
+		if v.Magnitude > 45 then v = v.Unit * 45 end
+		local ping = 0
+		pcall(function() ping = LocalPlayer:GetNetworkPing() end)
+		local t = math.clamp((ping + Aim.gun.extra) * Aim.gun.lead, 0, 0.5)
+		local aim = base + v * t
+		if not grounded then aim = aim - Vector3.new(0, 0.5 * workspace.Gravity * t * t, 0) end
+		return aim, base
 	end
 
 	-- หลังปา: จับมีดที่เกมสร้างขึ้นมาในช่วง 0.9 วิ แล้ววัดความเร็วจริงเก็บเป็นค่าเฉลี่ย
@@ -4018,15 +4080,24 @@ mkFloatBtn(fgui, -14, "Murderer", function() task.spawn(throwAtNearest) end, "TH
 		local function muzzleFn(h)
 			local tool = h.Parent
 			local att = tool and tool:FindFirstChild("GunRaycastAttachment1", true)
+			local base
 			if att and att:IsA("Attachment") then
 				if att.Parent and att.Parent:IsA("BasePart") then
-					return function() return att.WorldCFrame end
+					base = function() return att.WorldCFrame end
+				else
+					base = function() return h.CFrame * att.CFrame end
 				end
-				return function() return h.CFrame * att.CFrame end
+			else
+				local sz = h.Size
+				local off = (sz.X >= sz.Z) and CFrame.new(sz.X / 2, 0, 0) or CFrame.new(0, 0, -sz.Z / 2)
+				base = function() return h.CFrame * off end
 			end
-			local sz = h.Size
-			local off = (sz.X >= sz.Z) and CFrame.new(sz.X / 2, 0, 0) or CFrame.new(0, 0, -sz.Z / 2)
-			return function() return h.CFrame * off end
+			return function() -- the gun skin's own barrel tip wins while a skin is showing
+				local gs = Shared.gunSkin
+				local tp = gs and gs.tipPos and gs.tipPos()
+				if tp then return CFrame.new(tp) * h.CFrame.Rotation end
+				return base()
+			end
 		end
 
 		local function makeFx(h)
@@ -4353,6 +4424,7 @@ mkFloatBtn(fgui, -14, "Murderer", function() task.spawn(throwAtNearest) end, "TH
 		local autoShootTok = 0
 		local shootFgui = nil
 		local lastShot = 0
+		local SHOT_GAP = 0.1 -- ความเร็วยิง: เว้นอย่างน้อย 0.1 วิต่อนัด (เซิร์ฟเวอร์ของเกมอาจมีคูลดาวน์เองที่เราเปลี่ยนไม่ได้)
 
 		local function waitHeld(name, maxT)
 			local t0 = os.clock()
@@ -4370,9 +4442,43 @@ mkFloatBtn(fgui, -14, "Murderer", function() task.spawn(throwAtNearest) end, "TH
 		local silentAim = true   -- เล็งนำเป้าหมายที่ขยับ (คำนวณจากความเร็ว + ปิง) ไม่หมุนกล้อง
 		local wallbang = false   -- ปล่อยกระสุนจากจุดติดตัวเป้าหมาย ไม่มีกำแพงคั่น (เซิร์ฟเวอร์อาจปฏิเสธ)
 
+		-- ยิงทะลุ: จุดยืนชั่วคราวข้างเป้า ที่ไม่มีกำแพงคั่นทั้งระหว่างเป้า-จุดนั้น และจุดนั้น-หัวเป้า (เลือกจุดที่ใกล้เราสุด) หาไม่ได้ = nil
+		local function openSpot(tr, aim, from)
+			local best, bestD
+			local c0 = tr.Position
+			local head = tr.Parent and tr.Parent:FindFirstChild("Head")
+			local headPos = head and head.Position or (c0 + Vector3.new(0, 1.5, 0))
+			local rp = losParams()
+			local op = OverlapParams.new()
+			op.FilterType = Enum.RaycastFilterType.Exclude
+			op.FilterDescendantsInstances = rp.FilterDescendantsInstances
+			for _, r in ipairs({3.5, 6}) do
+				for i = 0, 11 do
+					local ang = i * math.pi / 6
+					local c = c0 + Vector3.new(math.cos(ang) * r, 0, math.sin(ang) * r)
+					-- must have floor under it (do not warp into the void) and no solid part around the body
+					local down = workspace:Raycast(c + Vector3.new(0, 3, 0), Vector3.new(0, -14, 0), rp)
+					if down then
+						local pos = Vector3.new(c.X, down.Position.Y + 3, c.Z)
+						local eye = pos + Vector3.new(0, 1.5, 0)
+						local solid = false
+						for _, part in ipairs(workspace:GetPartBoundsInRadius(pos, 1.8, op)) do
+							if part.CanCollide then solid = true break end
+						end
+						-- clear to the aim point AND to the head, so a small lead error still lands
+						if not solid and Aim.clear(eye, aim, rp) and Aim.clear(eye, headPos, rp) then
+							local dd = (pos - from).Magnitude
+							if not bestD or dd < bestD then best, bestD = pos, dd end
+						end
+					end
+				end
+			end
+			return best and CFrame.new(best, Vector3.new(c0.X, best.Y, c0.Z))
+		end
+
 		-- ยิงหนึ่งนัด คืน true ถ้าส่งคำสั่งยิงแล้ว (ผลจริงขึ้นกับเซิร์ฟเวอร์)
 		local function shootNearest(silent)
-			if os.clock() - lastShot < 0.3 then return false end
+			if os.clock() - lastShot < SHOT_GAP then return false end
 			local _, myHum, myRoot = myParts()
 			if not (myHum and myRoot) or myHum.Health <= 0 then return false end
 			if not equipTool(CFG.GUN_TOOL) then
@@ -4394,14 +4500,17 @@ mkFloatBtn(fgui, -14, "Murderer", function() task.spawn(throwAtNearest) end, "TH
 				return false
 			end
 			lastShot = os.clock()
-			local head = tp.Character and tp.Character:FindFirstChild("Head")
-			local aim = (head and head.Position) or (tr.Position + Vector3.new(0, 1.5, 0))
 			local origin = myRoot.Position + Vector3.new(0, 1.5, 0)
-			if silentAim then aim = aim + Aim.predict(tr, tp, (aim - origin).Magnitude, 200) end
-			if wallbang then
-				local d = aim - origin
-				if d.Magnitude > 4 then origin = aim - d.Unit * 3 end -- จุดปล่อยติดเป้า ไม่มีกำแพงคั่น
-			end
+			local aim, aimBase = Aim.gunLead(tr, tp)
+			if not silentAim then aim = aimBase end
+			-- ยิงทะลุ: ShootGun ไม่ได้ส่งจุดเริ่มกระสุน เซิร์ฟเวอร์ยิงจากตัวเรา การขยับ origin ฝั่งเราเลยไม่มีผล (ของเดิมพังตรงนี้)
+			-- วิธีใหม่: ถ้ามีกำแพงคั่น วาร์ปไปจุดข้างเป้าที่ยิงถึง รอให้เซิร์ฟเวอร์เห็นตำแหน่ง ยิง แล้ววาร์ปกลับ
+			-- วิธีของ RVX: ถ้ามีรีโมท Shoot บนปืน ยิงด้วยจุดเริ่มกระสุนที่ติดหลังตัวเป้า (3 นัด: ตรง/สูง 1/ต่ำ 1) ไม่ต้องวาร์ป
+			local rvxRemote = wallbang and tool:FindFirstChild("Shoot")
+			if rvxRemote and not (rvxRemote:IsA("RemoteEvent")) then rvxRemote = nil end
+			local useRvx = rvxRemote and not Aim.clear(origin, aim)
+			local spot
+			if wallbang and not useRvx and not Aim.clear(origin, aim) then spot = openSpot(tr, aim, myRoot.Position) end
 			-- ห้ามยิงถ้ามีคนที่ไม่ใช่ฆาตกรยืนขวางเส้นยิง (กันกระสุนโดนคนดี)
 			if safeShoot and Aim.blockedByInnocent(origin, aim, tp) then
 				lastShot = 0
@@ -4411,7 +4520,37 @@ mkFloatBtn(fgui, -14, "Murderer", function() task.spawn(throwAtNearest) end, "TH
 			if not silentAim then
 				pcall(function() myRoot.CFrame = CFrame.lookAt(myRoot.Position, Vector3.new(aim.X, myRoot.Position.Y, aim.Z)) end)
 			end
-			local ok, how = Aim.fire(tool, "gun", origin, aim)
+			local ok, how
+			if useRvx then
+				local back = -tr.CFrame.LookVector * 3
+				local fired = 0
+				for _, dy in ipairs({0, 1, -1}) do
+					local pos = aim + Vector3.new(0, dy, 0)
+					if pcall(function() rvxRemote:FireServer(CFrame.new(pos + back, pos), CFrame.new(pos)) end) then fired += 1 end
+				end
+				ok, how = fired > 0, "wallbang RVX"
+			elseif spot then
+				local home = myRoot.CFrame
+				local okc, fired, name = pcall(function()
+					warpCF(spot)
+					local ping = 0
+					pcall(function() ping = LocalPlayer:GetNetworkPing() end)
+					task.wait(math.clamp(ping * 2 + 0.08, 0.12, 0.5)) -- ให้เซิร์ฟเวอร์เห็นตำแหน่งใหม่ก่อนยิง
+					local o2 = spot.Position + Vector3.new(0, 1.5, 0)
+					local a2, b2 = Aim.gunLead(tr, tp) -- re-aim after the wait: the target moved while we warped
+					if not silentAim then a2 = b2 end
+					if not Aim.clear(o2, a2) then return false, "blocked" end -- the line closed while we waited: do not fire into the wall
+					aim, origin = a2, o2
+					return Aim.fire(tool, "gun", o2, a2)
+				end)
+				local pg = 0
+				pcall(function() pg = LocalPlayer:GetNetworkPing() end)
+				task.wait(math.clamp(pg * 1.5 + 0.08, 0.12, 0.45)) -- stay put until the server has had time to take the shot
+				warpCF(home) -- กลับเสมอ แม้ยิงพลาด/เกิดข้อผิดพลาด
+				ok, how = okc and fired, (okc and name) or "wallbang"
+			else
+				ok, how = Aim.fire(tool, "gun", origin, aim)
+			end
 			if ok then
 if Shared.onShoot then pcall(Shared.onShoot, origin, aim, tp) end
 				if Shared.gunSkin then pcall(Shared.gunSkin.playSound, "shoot") end -- เสียงของโมเดลสกิน (ถ้ามี)
@@ -4429,14 +4568,33 @@ Shared.shoot = function() task.spawn(shootNearest) end -- hotkey (see Imported)
 			shootFgui = new("ScreenGui", {Name = "GUINO1_SHOOTBTN", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 51, ZIndexBehavior = Enum.ZIndexBehavior.Sibling}, nil)
 			local okSH = pcall(function() shootFgui.Parent = gethui() end)
 			if not okSH or not shootFgui.Parent then shootFgui.Parent = LocalPlayer:WaitForChild("PlayerGui") end
-mkFloatBtn(shootFgui, -90, "Sheriff", function() task.spawn(shootNearest) end, "SHOOT", 85299300254304)
+local holdId, repeated = 0, false
+			local shootBtn = mkFloatBtn(shootFgui, -90, "Sheriff", function()
+				if repeated then repeated = false return end -- ถือค้างยิงรัวไปแล้ว ไม่ต้องยิงซ้ำตอนปล่อย
+				task.spawn(shootNearest)
+			end, "SHOOT", 85299300254304)
+			shootBtn.MouseButton1Down:Connect(function() -- แตะ = 1 นัด / กดค้าง > 0.18 วิ = ยิงทุก SHOT_GAP (0.1 วิ) จนปล่อย
+				holdId = holdId + 1
+				local my = holdId
+				repeated = false
+				task.delay(0.18, function()
+					if holdId ~= my then return end
+					repeated = true
+					while holdId == my and shootFgui and shootFgui.Parent do
+						pcall(shootNearest, true)
+						task.wait(SHOT_GAP)
+					end
+				end)
+			end)
+			shootBtn.MouseButton1Up:Connect(function() holdId = holdId + 1 end)
+			shootBtn.MouseLeave:Connect(function() holdId = holdId + 1 end)
 		end
 
 		K.section("// ยิงฆาตกร", "// SHOOT MURDERER")
 		K.toggle("ปุ่มลอย (ขวาจอ) กดแล้วยิงฆาตกร", "Floating button: shoot the murderer", false, setShootBtn)
-		K.toggle("ยิงทะลุ (ปล่อยกระสุนติดตัวเป้า เซิร์ฟเวอร์อาจปฏิเสธ)", "Shoot through walls (release at the target; server may reject)", false, function(v) wallbang = v end)
+		K.toggle("ยิงทะลุ (แบบ RVX: ถ้ามีกำแพงคั่น ยิง 3 นัดด้วยจุดเริ่มกระสุนติดหลังเป้า ไม่วาร์ป)", "Shoot through walls (RVX method: if blocked, 3 shots with the bullet origin placed behind the target, no warp)", false, function(v) wallbang = v end)
 		-- auto shoot settings: delay between checks, max range to the murderer (0 = unlimited), optional wall check (off = old behaviour)
-		local autoDelay, autoRange, autoLos = 0.5, 0, false
+		local autoDelay, autoRange, autoLos = 0.1, 0, false
 		local function autoGate()
 			if autoRange <= 0 and not autoLos then return true end
 			local m = findRolePlayer("murder")
@@ -4470,9 +4628,10 @@ mkFloatBtn(shootFgui, -90, "Sheriff", function() task.spawn(shootNearest) end, "
 				end
 			end)
 		end)
-		K.slider("หน่วงเวลายิงอัตโนมัติ (วินาที)", "Auto shoot delay (s)", 0.3, 2, autoDelay, function(v) return string.format("%.2f s", v) end, function(v) autoDelay = v end)
+		K.slider("หน่วงเวลายิงอัตโนมัติ (วินาที)", "Auto shoot delay (s)", 0.1, 2, autoDelay, function(v) return string.format("%.2f s", v) end, function(v) autoDelay = v end)
 		K.slider("ระยะยิงสูงสุด (0 = ไม่จำกัด)", "Auto shoot max range (0 = unlimited)", 0, 300, 0, function(v) return string.format("%d", math.floor(v + 0.5)) end, function(v) autoRange = math.floor(v + 0.5) end)
 		K.toggle("เช็กเส้นสายตา (ไม่ยิงทะลุกำแพง)", "Line-of-sight check (no shooting through walls)", false, function(v) autoLos = v end)
+		K.slider("ความแรงการเล็งนำเป้า (เท่าของปิง 0 = ไม่นำ)", "Gun lead strength (x ping, 0 = none)", 0, 2, 1, function(v) return string.format("x%.2f", v) end, function(v) Aim.gun.lead = v end)
 
 		-- sheriff mode (full set): when a gun is on the ground and we hold no weapon, grab it; once we have it, shoot the murderer
 		-- (uses the auto shoot delay / range / wall check above). Does nothing for the murderer (knife in hand).
@@ -6411,6 +6570,9 @@ mkFloatBtn(shootFgui, -90, "Sheriff", function() task.spawn(shootNearest) end, "
 		-- หัวปืน = กึ่งกลางด้ามปืนยื่นไปตามทิศเล็งเท่าครึ่งความยาวด้านที่ยาวที่สุด (ไม่ได้อ่านตำแหน่งปากกระบอกจากโมเดลจริง)
 		local function muzzlePos(handle)
 			local aim = aimDir(handle.Position)
+			local gs = Shared.gunSkin
+			local skinTip = gs and gs.tipPos and gs.tipPos()
+			if skinTip then return skinTip, aim end
 			local s = handle.Size
 			local len = math.max(s.X, s.Y, s.Z)
 			return handle.Position + aim * (len / 2 + 0.5), aim
@@ -6742,7 +6904,11 @@ mkFloatBtn(shootFgui, -90, "Sheriff", function() task.spawn(shootNearest) end, "
 				local ch = LocalPlayer.Character
 				local tool = ch and ch:FindFirstChild(CFG.GUN_TOOL)
 				local handle = tool and tool:FindFirstChild("Handle")
-				if handle and handle:IsA("BasePart") then
+				local gs = Shared.gunSkin
+				local skinTip = gs and gs.tipPos and gs.tipPos()
+				if skinTip then
+					from = skinTip
+				elseif handle and handle:IsA("BasePart") then
 					local len = math.max(handle.Size.X, handle.Size.Y, handle.Size.Z)
 					from = handle.Position + d.Unit * (len / 2 + 0.5)
 				end
@@ -8106,6 +8272,12 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 		{"72295080", "72295080"},
 		{"84708805800622", "84708805800622"},
 		{"11840815224", "11840815224"},
+		{"8563047549", "8563047549"},
+		{"560402797", "560402797"},
+		{"10154175130", "10154175130"},
+		{"16618097044", "16618097044"},
+		{"1686099035", "1686099035"},
+		{"10538558408", "10538558408"},
 	}
 	local TINT_OPTIONS = {"Original", "Silver", "Gold", "Red", "Blue", "Green", "Purple", "Black", "Chroma"}
 	local TINT_COLORS = {
@@ -8114,10 +8286,57 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 		Black = Color3.fromRGB(25, 25, 28),
 	}
 
+	-- ===== weapon skin helpers =====
+	local AXV = {Vector3.xAxis, Vector3.yAxis, Vector3.zAxis}
+	local function comp(v, i) return (i == 1 and v.X) or (i == 2 and v.Y) or v.Z end
+	local function ranks(v) -- axis indices sorted by size, longest first
+		local t = {{1, v.X}, {2, v.Y}, {3, v.Z}}
+		table.sort(t, function(p, q) return p[2] > q[2] end)
+		return t[1][1], t[2][1], t[3][1]
+	end
+	-- Tool convention guess when nothing better is known: long on X -> tip at +X, long on Z -> tip at -Z (same guess the muzzle code used)
+	local function defaultSign(axis) return (axis == 3) and -1 or 1 end
+	local SKIN_GROUP = "NEXORA_SKIN"
+	pcall(function()
+		local PS = game:GetService("PhysicsService")
+		pcall(function() PS:RegisterCollisionGroup(SKIN_GROUP) end)
+		PS:CollisionGroupSetCollidable(SKIN_GROUP, "Default", false)
+	end)
+	-- visual-only part: never collides, never touched, never queried, no mass (a colliding skin part launches the character)
+	local function lockPart(d)
+		pcall(function()
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanTouch = false
+			d.CanQuery = false
+			d.Massless = true
+			d.CastShadow = false
+			d.AssemblyLinearVelocity = Vector3.zero
+			d.AssemblyAngularVelocity = Vector3.zero
+			d.CollisionGroup = SKIN_GROUP
+		end)
+	end
+	-- strips everything physical or character-like out of a loaded skin model
+	local function sanitize(model)
+		for _, d in ipairs(model:GetDescendants()) do
+			if d:IsA("Humanoid") or d:IsA("Animator") or d:IsA("Seat") or d:IsA("VehicleSeat") or d:IsA("BodyMover") or d:IsA("RocketPropulsion")
+				or d:IsA("Constraint") or d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("ForceField") or d:IsA("Explosion") then
+				pcall(function() d:Destroy() end)
+			end
+		end
+		for _, d in ipairs(model:GetDescendants()) do
+			if d:IsA("BasePart") then lockPart(d) end
+		end
+		model.DescendantAdded:Connect(function(d)
+			if d:IsA("BasePart") then lockPart(d) end
+		end)
+	end
+
 	local function newWeaponSkin(cfg)
 		local S = {on = false, id = cfg.id, model = nil, base = 1, scale = 1, rx = 0, ry = 0, rz = 0, hidden = {}, lastCont = nil, conn = nil, loadId = nil,
 			tint = "Original", baseColor = {}, lastRel = CFrame.new(), thrownConn = nil,
-			autoFit = true, fitRot = CFrame.new(), fitScale = 1, fitFor = nil}
+			autoFit = true, fitRot = CFrame.new(), fitScale = 1, fitFor = nil,
+			upos = Vector3.zero, urot = CFrame.new(), tipFlip = false}
 		local folder
 
 		local function ensureFolder()
@@ -8137,9 +8356,13 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 			if S.model and S.loadId == S.id then return true end
 			if S.model then S.model:Destroy() S.model = nil end
 			S.fitFor, S.fitRot, S.fitScale = nil, CFrame.new(), 1
+			S.fitSrc, S.fitB1, S.fitA1 = nil, nil, nil
+			S.grip, S.hasOwnSound = nil, false
 			local obj
 			local ok, res = pcall(function() return game:GetObjects("rbxassetid://" .. S.id) end)
 			if ok and type(res) == "table" and res[1] then obj = res[1] end
+			-- ถ้าสกินเป็น Tool: ใช้ Grip ของมันวางท่าถือเหมือนที่เอนจินวางให้ (ท่าที่ผู้สร้างตั้งไว้) แทนการเดาแกน
+			if obj and obj:IsA("Tool") then pcall(function() S.grip = obj.Grip end) end
 			if obj then
 				for _, d in ipairs(obj:GetDescendants()) do
 					if d:IsA("LuaSourceContainer") then pcall(function() d:Destroy() end) end
@@ -8172,6 +8395,7 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 					p.Material = Enum.Material.Metal
 					p.Parent = model
 			end
+			sanitize(model)
 			local main
 			for _, d in ipairs(model:GetDescendants()) do
 				if d:IsA("BasePart") then
@@ -8191,11 +8415,18 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 				return false
 			end
 			model.PrimaryPart = main
+			if not S.grip then -- no Grip to follow: pivot on the model's centre so it rotates/sits around its middle, not an arbitrary part
+				pcall(function()
+					local bcf = model:GetBoundingBox()
+					main.PivotOffset = main.CFrame:ToObjectSpace(bcf)
+				end)
+			end
 			S.sounds = {} -- the model's own Sounds are kept and played on throw / shot (see S.playSound)
 			for _, d in ipairs(model:GetDescendants()) do
 				if d:IsA("Sound") then
 					pcall(function() d:Stop() end)
 					S.sounds[#S.sounds + 1] = d
+					if not d.Looped then S.hasOwnSound = true end
 				end
 			end
 			S.model, S.loadId = model, S.id
@@ -8248,6 +8479,36 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 			S.lastCont = nil
 		end
 
+		-- เสียงเดิมของปืน: ถ้าสกินมีเสียงของตัวเอง ปิดเสียงเดิม (Volume 0, เก็บค่าไว้คืนตอนปิดสกิน)
+		-- และใช้จังหวะที่เกมเล่นเสียงเดิม (Sound.Played) เป็นตัวสั่งเล่นเสียงสกิน = ตรงกับที่เกมยิงจริง
+		local muted, muteConns, actHooked = {}, {}, {}
+		local function shotName(n) n = string.lower(n) return string.find(n, "shoot", 1, true) or string.find(n, "shot", 1, true) or string.find(n, "gun", 1, true) or string.find(n, "fire", 1, true) or string.find(n, "bang", 1, true) or string.find(n, "blast", 1, true) end
+		local function muteSound(snd)
+			if muted[snd] == nil then
+				muted[snd] = snd.Volume
+				muteConns[#muteConns + 1] = snd.Played:Connect(function() if S.on then S.playSound("shoot") end end)
+			end
+			snd.Volume = 0
+		end
+		local function muteIn(c, filter)
+			if not c or muteConns[c] then return end
+			for _, d in ipairs(c:GetDescendants()) do
+				if d:IsA("Sound") and (not filter or shotName(d.Name)) then pcall(muteSound, d) end
+			end
+			muteConns[c] = c.DescendantAdded:Connect(function(d)
+				if S.on and S.hasOwnSound and d:IsA("Sound") and (not filter or shotName(d.Name)) then
+					pcall(muteSound, d)
+					pcall(function() d:Stop() end)
+				end
+			end)
+		end
+		local function unmuteAll()
+			for snd, v in pairs(muted) do pcall(function() snd.Volume = v end) end
+			for _, cn in pairs(muteConns) do pcall(function() cn:Disconnect() end) end
+			for _, cn in pairs(actHooked) do pcall(function() cn:Disconnect() end) end
+			muted, muteConns, actHooked = {}, {}, {}
+		end
+
 		local function step()
 			local m = S.model
 			if not (S.on and m) then return end
@@ -8257,12 +8518,30 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 				return
 			end
 			if not m.Parent then m.Parent = ensureFolder() end
+			if os.clock() - (S.lockAt or 0) > 0.5 then -- keep the skin physically inert even if something flips a property
+				S.lockAt = os.clock()
+				for _, d in ipairs(m:GetDescendants()) do
+					if d:IsA("BasePart") then lockPart(d) end
+				end
+			end
 			if cont and cont ~= S.lastCont then
 				S.lastCont = cont
 				hideContainer(cont)
 			end
 			for p in pairs(S.hidden) do
 				if p.Parent and p.Transparency < 1 then p.Transparency = 1 end -- the game may reset it
+			end
+			if cfg.kind == "gun" then
+				if S.hasOwnSound and cont and cont:IsA("Tool") then
+					muteIn(cont, false)
+					muteIn(LocalPlayer.Character, true)
+					-- the tool has no sound of its own to follow: fall back to the click so the skin still makes its sound
+					if not actHooked[cont] and not cont:FindFirstChildWhichIsA("Sound", true) then
+						actHooked[cont] = cont.Activated:Connect(function() S.playSound("shoot") end)
+					end
+				elseif not S.hasOwnSound and next(muted) then
+					unmuteAll()
+				end
 			end
 			if cont and cont:IsA("Tool") then
 				-- how the held blade sits relative to the body: reused to orient the thrown knife in flight
@@ -8278,6 +8557,12 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 					end
 				end
 			local target = src.CFrame
+			local gripped = false
+			if S.grip and cont and cont:IsA("Tool") and not holstered then
+				-- handle = hand * attachment * Grip^-1 : the real handle already sits right, so swap the real Grip for the skin's
+				local okG, realGrip = pcall(function() return cont.Grip end)
+				if okG then target = src.CFrame * realGrip * S.grip:Inverse() gripped = true end
+			end
 			if holstered then
 				if cfg.kind == "knife" then
 					target = target * CFrame.new(0, 0.18, 0.48) * CFrame.Angles(math.rad(-20), 0, math.rad(18))
@@ -8285,33 +8570,73 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 					target = target * CFrame.new(0.55, -0.38, 0.12) * CFrame.Angles(0, math.rad(90), math.rad(8))
 				end
 			end
-				if S.autoFit and not holstered and cont and cont:IsA("Tool") and src:IsA("MeshPart") and S.fitFor ~= m then
-					-- once per model: line the skin's long axis up with the real handle's and match its length,
-					-- so the skin sits in the hand like the normal knife/gun (the rotate buttons still adjust on top)
-					S.fitFor = m
-					local function longAxis(v)
-						if v.X >= v.Y and v.X >= v.Z then return 1 elseif v.Y >= v.Z then return 2 end
-						return 3
-					end
+				if S.autoFit and not gripped and not holstered and cont and cont:IsA("Tool") and src:IsA("BasePart") and (S.fitFor ~= m or S.fitSrc ~= src) then
+					-- once per skin + weapon: map the skin's long axis onto the real weapon's, tip onto tip, and match the length.
+					-- tip direction: real gun = GunRaycastAttachment1 if present; real knife = whichever way the blade axis faces the camera/body;
+					-- skin = an attachment named muzzle/barrel/tip/fire if present. Otherwise the Tool-convention guess (flip button fixes a wrong guess)
+					S.fitFor, S.fitSrc = m, src
 					local ms = m:GetExtentsSize()
-					local a, b = longAxis(ms), longAxis(src.Size)
-					if a ~= b then
-						local k = a + b -- 3 = X<->Y, 4 = X<->Z, 5 = Y<->Z
-						if k == 3 then S.fitRot = CFrame.Angles(0, 0, math.rad(90))
-						elseif k == 4 then S.fitRot = CFrame.Angles(0, math.rad(90), 0)
-						else S.fitRot = CFrame.Angles(math.rad(90), 0, 0) end
+					local a1, a2, a3 = ranks(ms)
+					local b1, b2 = ranks(src.Size)
+					local realSign = defaultSign(b1)
+					if cfg.kind == "gun" then
+						local att = cont:FindFirstChild("GunRaycastAttachment1", true)
+						if att and att:IsA("Attachment") then
+							local lp = (att.Parent and att.Parent:IsA("BasePart")) and src.CFrame:PointToObjectSpace(att.WorldPosition) or att.CFrame.Position
+							local c = comp(lp, b1)
+							if math.abs(c) > comp(src.Size, b1) * 0.1 then realSign = (c > 0) and 1 or -1 end
+						end
+					else
+						local ch = LocalPlayer.Character
+						local root = ch and ch:FindFirstChild("HumanoidRootPart")
+						if root then
+							local dd = src.CFrame:VectorToWorldSpace(AXV[b1]):Dot(root.CFrame.LookVector)
+							if math.abs(dd) > 0.35 then realSign = (dd > 0) and 1 or -1 end
+						end
 					end
-					local ml = math.max(ms.X, ms.Y, ms.Z) / (S.scale * S.fitScale)
-					local hl = math.max(src.Size.X, src.Size.Y, src.Size.Z)
-					if ml > 0.01 then S.fitScale = math.clamp(hl / ml, 0.5, 3) end
+					local skinSign = defaultSign(a1)
+					local mainP = m.PrimaryPart
+					if mainP then
+						local okB, bcf = pcall(function() local c = m:GetBoundingBox() return c end)
+						for _, d in ipairs(m:GetDescendants()) do
+							if okB and d:IsA("Attachment") and d.Parent and d.Parent:IsA("BasePart") then
+								local n = string.lower(d.Name)
+								if string.find(n, "muzzle", 1, true) or string.find(n, "barrel", 1, true) or string.find(n, "tip", 1, true) or string.find(n, "fire", 1, true) or string.find(n, "raycast", 1, true) then
+									local off = mainP.CFrame:PointToObjectSpace(d.WorldPosition) - mainP.CFrame:PointToObjectSpace(bcf.Position)
+									local c = comp(off, a1)
+									if math.abs(c) > comp(ms, a1) * 0.1 then skinSign = (c > 0) and 1 or -1 end
+									break
+								end
+							end
+						end
+					end
+					local i1 = AXV[b1] * (realSign * skinSign)
+					local i2 = AXV[b2]
+					local i3 = i1:Cross(i2) * AXV[a1]:Cross(AXV[a2]):Dot(AXV[a3])
+					local cols = {}
+					cols[a1], cols[a2], cols[a3] = i1, i2, i3
+					S.fitRot = CFrame.fromMatrix(Vector3.zero, cols[1], cols[2], cols[3])
+					local ml = comp(ms, a1) / (S.scale * S.fitScale)
+					if ml > 0.01 then S.fitScale = math.clamp(comp(src.Size, b1) / ml, 0.5, 3) end
+					S.fitUnitLen, S.fitB1, S.fitSign, S.fitA1, S.skinSign = ml, b1, realSign, a1, skinSign
 					sizeUp(m)
 				end
-				m:PivotTo(target * (S.autoFit and S.fitRot or CFrame.new()) * CFrame.Angles(S.rx, S.ry, S.rz))
+				local shiftCF, rotCF = CFrame.new(), CFrame.new()
+				if S.autoFit and not gripped then
+					rotCF = S.fitRot
+					if S.fitB1 and not holstered and S.fitSrc == src then
+						-- tip anchor: the skin's tip sits on the real weapon's tip whatever the size slider says
+						local realHalf = comp(src.Size, S.fitB1) / 2
+						local skinHalf = S.fitUnitLen * S.scale * S.fitScale / 2
+						shiftCF = CFrame.new(AXV[S.fitB1] * (S.fitSign * (S.tipFlip and -1 or 1)) * (realHalf - skinHalf))
+					end
+				end
+				m:PivotTo(target * CFrame.new(S.upos) * shiftCF * S.urot * rotCF)
 			end
 
 			function S.setAutoFit(v)
 				S.autoFit = v
-				S.fitFor = nil
+				S.fitFor, S.fitSrc, S.fitA1 = nil, nil, nil
 				S.fitRot, S.fitScale = CFrame.new(), 1
 				if S.model then sizeUp(S.model) end
 			end
@@ -8319,8 +8644,10 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 			v = (v == true)
 			S.on = v
 			if S.conn then S.conn:Disconnect() S.conn = nil end
+			if S.charConn then S.charConn:Disconnect() S.charConn = nil end
 			if not v then
 				restoreHidden()
+				unmuteAll()
 				if S.model then S.model.Parent = nil end
 				return
 			end
@@ -8335,6 +8662,10 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 				end
 				S.applyTint()
 				S.conn = RunService.RenderStepped:Connect(function() pcall(step) end)
+				-- respawn / new round: forget the old character's hidden parts so the new tools get hidden and re-fitted
+				S.charConn = LocalPlayer.CharacterAdded:Connect(function()
+					S.lastCont, S.hidden, S.fitFor, S.fitSrc = nil, {}, nil, nil
+				end)
 			end)
 		end
 		function S.applyTint()
@@ -8358,23 +8689,71 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 			-- plays the skin's own sounds whose name contains hint; none match -> the first non-looping one
 			function S.playSound(hint)
 				if not (S.on and S.model and S.model.Parent and S.sounds) then return end
-				local played = false
-				for _, snd in ipairs(S.sounds) do
-					if snd.Parent and string.find(string.lower(snd.Name), hint, 1, true) then
-						pcall(function() snd:Play() end)
-						played = true
-					end
-				end
-				if not played then
+				if os.clock() - (S.lastPlay or 0) < 0.12 then return end -- the game's own sound and our shot can both ask: play once
+				S.lastPlay = os.clock()
+				local hints = {hint}
+				if cfg.kind == "gun" then hints = {hint, "shot", "fire", "bang", "gun", "blast"} end
+				for _, h in ipairs(hints) do
+					local played = false
 					for _, snd in ipairs(S.sounds) do
-						if snd.Parent and not snd.Looped then
+						if snd.Parent and string.find(string.lower(snd.Name), h, 1, true) then
 							pcall(function() snd:Play() end)
-							break
+							played = true
 						end
+					end
+					if played then return end
+				end
+				for _, snd in ipairs(S.sounds) do
+					if snd.Parent and not snd.Looped then
+						pcall(function() snd:Play() end)
+						break
 					end
 				end
 			end
-		function S.userRot() return CFrame.Angles(S.rx, S.ry, S.rz) end
+		-- user adjustment in the held weapon's own axes: urot rotates about the skin's centre, upos moves it (studs)
+		function S.userRot() return S.urot * ((S.autoFit and not S.grip) and S.fitRot or CFrame.new()) end
+		function S.nudge(dx, dy, dz) S.upos = S.upos + Vector3.new(dx, dy, dz) end
+		function S.rot90(axis) S.urot = CFrame.fromAxisAngle(AXV[axis], math.rad(90)) * S.urot end
+		function S.flipTip()
+			local b1 = S.fitB1 or 1
+			local ax = (b1 == 2) and 3 or 2 -- an axis perpendicular to the tip axis
+			S.urot = CFrame.fromAxisAngle(AXV[ax], math.pi) * S.urot
+			S.tipFlip = not S.tipFlip
+		end
+		function S.resetAdjust() S.upos, S.urot, S.tipFlip = Vector3.zero, CFrame.new(), false end
+		-- world position of the skin's tip (gun muzzle / blade point), nil when no skin is showing
+		function S.tipPos()
+			local m = S.model
+			if not (S.on and m and m.Parent and m.PrimaryPart) then return nil end
+			local okB, bcf = pcall(function() local c = m:GetBoundingBox() return c end)
+			if not okB then return nil end
+			local ms = m:GetExtentsSize()
+			local a1 = S.fitA1 or ranks(ms)
+			local sign = S.skinSign or defaultSign(a1)
+			local dir = m.PrimaryPart.CFrame:VectorToWorldSpace(AXV[a1]) * sign
+			return bcf.Position + dir * (comp(ms, a1) / 2)
+		end
+		function S.export()
+			return {id = S.id, scale = S.scale, tint = S.tint, autoFit = S.autoFit, flip = S.tipFlip, on = S.on,
+				pos = {S.upos.X, S.upos.Y, S.upos.Z}, rot = {S.urot:GetComponents()}}
+		end
+		function S.import(t)
+			if type(t) ~= "table" then return false end
+			local idStr = tostring(t.id or ""):gsub("%D", "")
+			if idStr ~= "" then S.setId(idStr) end
+			S.scale = math.clamp(tonumber(t.scale) or 1, 0.2, 4)
+			S.tint = (type(t.tint) == "string") and t.tint or "Original"
+			S.autoFit = (t.autoFit ~= false)
+			S.tipFlip = (t.flip == true)
+			S.fitFor = nil
+			if type(t.pos) == "table" and #t.pos == 3 then S.upos = Vector3.new(t.pos[1], t.pos[2], t.pos[3]) end
+			if type(t.rot) == "table" and #t.rot == 12 then
+				local okR, cf = pcall(function() return CFrame.new(table.unpack(t.rot)) end)
+				if okR then S.urot = cf.Rotation end
+			end
+			if S.model then sizeUp(S.model) S.applyTint() end
+			return true
+		end
 		-- a copy of the skin for the white-blade flight effect + the held-blade orientation relative to the body
 		function S.cloneForFlight()
 			if not (S.on and S.model) then return nil end
@@ -8455,7 +8834,7 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 					for p in pairs(saved) do
 						if p.Parent and p.Transparency < 1 then p.Transparency = 1 end
 					end
-					clone:PivotTo(ref.CFrame * (S.autoFit and S.fitRot or CFrame.new()) * CFrame.Angles(S.rx, S.ry, S.rz))
+					clone:PivotTo(ref.CFrame * CFrame.new(S.upos) * S.urot * ((S.autoFit and not S.grip) and S.fitRot or CFrame.new()))
 				end)
 			end)
 		end
@@ -9207,7 +9586,16 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 		            image = skinImage(item.key),
 		        }
 		    end
-		    MM2Viz.api = { list = ordered, byKey = byKey, options = options, spawn = spawnSkin, despawnAll = despawnAll }
+		    local function equipSkin(key)
+		        local wd = weapons[key]
+		        local slot = type(wd) == "table" and wd.ItemType or nil
+		        if slot ~= "Knife" and slot ~= "Gun" then return false end
+		        spawnSkin(key, 1)
+		        ProfileData.Weapons.Equipped[slot] = key
+		        pcall(function() EquipService.EquippedChanged:Fire(slot, key) end)
+		        return true
+		    end
+		    MM2Viz.api = { list = ordered, byKey = byKey, options = options, spawn = spawnSkin, equip = equipSkin, despawnAll = despawnAll }
 
 		    -- equip polling
 		    local pollState={Knife=nil,Gun=nil}
@@ -9318,9 +9706,9 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 						TextColor3 = item.chroma and Color3.fromRGB(255, 200, 80) or C.text, TextWrapped = true, TextTruncate = Enum.TextTruncate.AtEnd, Text = item.name .. " (" .. item.rarity .. ")"}, card)
 					card.MouseButton1Click:Connect(function()
 						sfx("click", nil, 1.6)
-						local ok = pcall(api.spawn, item.key, 1)
-						if ok then toast(item.name .. " เพิ่มแล้ว ไปสวมจากคลัง", item.name .. " added: equip it from your inventory")
-						else toast("เพิ่มสกินไม่ได้: " .. item.name, "Could not add " .. item.name) end
+						local ok, res = pcall(api.equip, item.key)
+						if ok and res then toast("สวม " .. item.name .. " แล้ว (เห็นแค่เรา)", "Equipped " .. item.name .. " (only you see it)")
+						else toast("สวมสกินไม่ได้: " .. item.name, "Could not equip " .. item.name) end
 					end)
 				end
 			end
@@ -9336,8 +9724,8 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 		})
 		MM2Viz.ui = {
 			ready = function(api)
-				vizStatus(("โหลดแล้ว %d สกิน กดการ์ดเพื่อเพิ่มเข้าคลัง แล้วไปสวมตามปกติ (แสดง %d ช่องแรกที่ตรงกับตัวกรอง)"):format(#api.list, VIZ_MAX),
-					("%d skins loaded. Tap a card to add it to your inventory, then equip it normally (first %d matches shown)"):format(#api.list, VIZ_MAX))
+				vizStatus(("โหลดแล้ว %d สกิน กดการ์ดเพื่อสวมทันที (แสดง %d ช่องแรกที่ตรงกับตัวกรอง)"):format(#api.list, VIZ_MAX),
+					("%d skins loaded. Tap a card to equip it instantly (first %d matches shown)"):format(#api.list, VIZ_MAX))
 				vizRender()
 			end,
 			cleared = function()
@@ -9360,20 +9748,36 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 					S.setOn(true, row)
 				end
 			end)
-			K.slider("ขนาดโมเดล (เท่า)", "Model size (x)", 0.2, 4, 1, function(v) return string.format("x%.2f", v) end, function(v) S.setScale(v) end)
+			local scaleSl = K.slider("ขนาดโมเดล (เท่า)", "Model size (x)", 0.2, 4, 1, function(v) return string.format("x%.2f", v) end, function(v) S.setScale(v) end)
 			K.toggle("จัดท่าถือ/ขนาดให้เหมือนอาวุธปกติอัตโนมัติ (" .. en .. ")", "Auto-fit to the normal weapon in hand (" .. en .. ")", true, function(v) S.setAutoFit(v) end)
 			local dd = K.dropdown("สีโมเดล (ใช้กับเมชเปล่า / Chroma = สีรุ้งวนเอง)", "Model colour (for bare meshes / Chroma = cycling hue)", TINT_OPTIONS, "Original", function(name) S.setTint(name) end)
+			-- position + rotation adjust, in the held weapon's own axes (the skin follows the real handle, so these stay correct in the hand)
+			local moveStep = 0.2
+			K.slider("ระยะขยับต่อครั้ง (สตั๊ด)", "Move step (studs)", 0.02, 1, 0.2, function(v) return string.format("%.2f", v) end, function(v) moveStep = v end)
 			K.buttons({
-				{"หมุนแกน X 90°", "Rotate X 90°", function() S.rx = S.rx + math.rad(90) end},
-				{"หมุนแกน Y 90°", "Rotate Y 90°", function() S.ry = S.ry + math.rad(90) end},
+				{"ขยับ X −", "Move X −", function() S.nudge(-moveStep, 0, 0) end},
+				{"ขยับ X +", "Move X +", function() S.nudge(moveStep, 0, 0) end},
 			})
 			K.buttons({
-				{"หมุนแกน Z 90°", "Rotate Z 90°", function() S.rz = S.rz + math.rad(90) end},
-				{"รีเซ็ตการหมุน", "Reset rotation", function() S.rx, S.ry, S.rz = 0, 0, 0 end},
+				{"ขยับ Y − (ลง)", "Move Y − (down)", function() S.nudge(0, -moveStep, 0) end},
+				{"ขยับ Y + (ขึ้น)", "Move Y + (up)", function() S.nudge(0, moveStep, 0) end},
+			})
+			K.buttons({
+				{"ขยับ Z −", "Move Z −", function() S.nudge(0, 0, -moveStep) end},
+				{"ขยับ Z +", "Move Z +", function() S.nudge(0, 0, moveStep) end},
+			})
+			K.buttons({
+				{"หมุนแกน X 90°", "Rotate X 90°", function() S.rot90(1) end},
+				{"หมุนแกน Y 90°", "Rotate Y 90°", function() S.rot90(2) end},
+				{"หมุนแกน Z 90°", "Rotate Z 90°", function() S.rot90(3) end},
+			})
+			K.buttons({
+				{"พลิกหัว-ท้าย 180°", "Flip tip / grip 180°", function() S.flipTip() end},
+				{"รีเซ็ตตำแหน่ง+การหมุน", "Reset position + rotation", function() S.resetAdjust() end},
 			})
 			K.status("เห็นแค่ในเครื่องเรา คนอื่นยังเห็นอาวุธเดิม ถ้าโมเดลหันผิดทางให้กดหมุนจนตรง ใช้ท่าเดียวกันทั้งตอนถือและตอนติดเอว/หลัง ต้องใช้ executor ที่มี game:GetObjects (ถ้าไม่มี จะลองใช้ไอดีเป็นมีชนิดเมช) ชื่อออบเจ็กต์ตำแหน่งเอว/หลังมาจากดัมพ์ ยังไม่ได้ยืนยันกับเกมจริง",
 				"Visible only on your screen; other players still see the normal weapon. If the model faces the wrong way, rotate it until it lines up; one rotation is shared by held and waist/back. Needs an executor with game:GetObjects (otherwise the ID is tried as a mesh). The waist/back object names come from the dump and are not verified against the live game", 90)
-			return {row = row, box = box, dd = dd}
+			return {row = row, box = box, dd = dd, scale = scaleSl}
 		end
 
 		-- collapsed category (click the header to open): one button per skin, two per row; a click wears it right away
@@ -9421,11 +9825,48 @@ mkFloatBtn(panicGui, -230, "Murderer", turnOffAll, "PANIC OFF")
 			isTool = function(t) return t.Name == CFG.GUN_TOOL or t:GetAttribute("IsGun") == true end,
 		})
 		local skinKit = makeKit(Pages.skin) -- both weapon skins live in the Skin tab
-		local knifeCtl = addRows(skinKit, knife, "สกินมีด (โมเดล)", "KNIFE SKIN")
+		local knifeCtl, gunCtl
+		local function saveSkins()
+			return saveSetting("skins", {knife = knife.export(), gun = gun.export()})
+		end
+		local function applySaved()
+			local t = readSettings().skins
+			if type(t) ~= "table" then return false end
+			for _, e in ipairs({{knife, knifeCtl, t.knife}, {gun, gunCtl, t.gun}}) do
+				local S, ctl, d = e[1], e[2], e[3]
+				if type(d) == "table" and S.import(d) then
+					if ctl.box then ctl.box.Text = S.id end
+					pcall(function() ctl.dd:Set(S.tint) end)
+					pcall(function() ctl.scale:Set(S.scale) end)
+					if d.on == true then
+						S.setOn(true, ctl.row)
+						pcall(ctl.row.set, true)
+					end
+				end
+			end
+			return true
+		end
+		skinKit.section("// บันทึกสกิน (ใช้ต่อหลังรีจอย / รอบใหม่)", "// SAVE SKINS (kept after rejoin / new round)")
+		skinKit.buttons({
+			{"บันทึกสกินนี้ (ใช้หลังรีจอย)", "Save these skins (use after rejoin)", function()
+				local okS = saveSkins()
+				toast(okS and "บันทึกสกินแล้ว" or "บันทึกไม่ได้ (executor ไม่มีไฟล์)", okS and "Skins saved" or "Save failed (no file access)")
+			end},
+			{"ลบสกินที่บันทึก", "Clear saved skins", function()
+				local okC = saveSetting("skins", nil)
+				toast(okC and "ลบแล้ว" or "ลบไม่ได้", okC and "Cleared" or "Clear failed")
+			end},
+		})
+		skinKit.toggle("ใช้สกินที่บันทึกอัตโนมัติทุกครั้งที่รันสคริปต์", "Auto-use saved skins every time the script runs", readSettings().autoSkin == true, function(v) saveSetting("autoSkin", v) end)
+		knifeCtl = addRows(skinKit, knife, "สกินมีด (โมเดล)", "KNIFE SKIN")
 		addCatalog(skinKit, knife, knifeCtl, "หมวดมีดและอาวุธระยะประชิด (Knives & Melee)", "Knives & Melee", KNIFE_CATALOG)
-		local gunCtl = addRows(skinKit, gun, "สกินปืน (โมเดล)", "GUN SKIN")
+		gunCtl = addRows(skinKit, gun, "สกินปืน (โมเดล)", "GUN SKIN")
 		addCatalog(skinKit, gun, gunCtl, "หมวดปืน (Guns)", "Guns", GUN_CATALOG)
 		knife.watchThrown()
+		do
+			local sv = readSettings()
+			if sv.autoSkin == true or sv.autoLoad == true then task.defer(applySaved) end
+		end
 Shared.knifeSkin = knife -- the thrown-knife overlay and the throw sound use this model
 		Shared.gunSkin = gun -- the shot sound uses this model
 		onCleanup(function()
@@ -11145,34 +11586,81 @@ local function buildMain()
 		return game:HttpGet(url)
 	end
 
-	-- public servers of this place, fewest players first (up to `pages` pages of 100)
+	-- public servers of this place, fewest players first. Retries on 429 and falls back to a proxy host when roblox.com is blocked
+	local HOSTS = {"games.roblox.com", "games.roproxy.com"}
+	local function fetchServers(cursor)
+		local lastErr = "request failed"
+		for _, host in ipairs(HOSTS) do
+			for attempt = 1, 3 do
+				local url = string.format("https://%s/v1/games/%d/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=100%s", host, game.PlaceId, cursor and ("&cursor=" .. cursor) or "")
+				local ok, body = pcall(httpGet, url)
+				if ok then
+					local okJ, data = pcall(function() return HttpService:JSONDecode(body) end)
+					if okJ and type(data) == "table" and type(data.data) == "table" then return data end
+					lastErr = "bad response"
+					break
+				end
+				lastErr = tostring(body)
+				if not string.find(lastErr, "429", 1, true) then break end
+				task.wait(1.5 * attempt)
+			end
+		end
+		error(lastErr)
+	end
 	local function listServers(pages)
 		local out, cursor = {}, nil
-		for _ = 1, pages do
-			local url = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100%s", game.PlaceId, cursor and ("&cursor=" .. cursor) or "")
-			local data = HttpService:JSONDecode(httpGet(url))
-			for _, sv in ipairs(data.data or {}) do out[#out + 1] = sv end
+		for i = 1, pages do
+			local data = fetchServers(cursor)
+			for _, sv in ipairs(data.data) do out[#out + 1] = sv end
 			cursor = data.nextPageCursor
 			if not cursor then break end
+			task.wait(0.4)
 		end
 		return out
 	end
 	local function joinable(sv)
 		return sv.id ~= game.JobId and type(sv.playing) == "number" and type(sv.maxPlayers) == "number" and sv.playing < sv.maxPlayers
 	end
+	local function shuffle(t)
+		for i = #t, 2, -1 do
+			local j = math.random(i)
+			t[i], t[j] = t[j], t[i]
+		end
+		return t
+	end
+	-- each finder returns a list of server ids to try in order (the next one is used if a teleport fails)
 	local function findRandom()
 		local pool = {}
 		for _, sv in ipairs(listServers(3)) do
-			if joinable(sv) then pool[#pool + 1] = sv end
+			if joinable(sv) then pool[#pool + 1] = sv.id end
 		end
-		return #pool > 0 and pool[math.random(#pool)].id or nil
+		local ids = shuffle(pool)
+		return {table.unpack(ids, 1, math.min(#ids, 8))}
 	end
 	local function findLow()
-		local best
-		for _, sv in ipairs(listServers(1)) do -- the first page already holds the emptiest servers
-			if joinable(sv) and sv.playing <= 1 and (not best or sv.playing < best.playing) then best = sv end
+		-- list is sorted fewest-first: stop as soon as a page reaches servers with 2+ players
+		local ones, zeros = {}, {}
+		local cursor
+		for _ = 1, 6 do
+			local data = fetchServers(cursor)
+			local reachedMore = false
+			for _, sv in ipairs(data.data) do
+				if type(sv.playing) == "number" then
+					if sv.playing > 1 then
+						reachedMore = true
+					elseif joinable(sv) then
+						if sv.playing == 1 then ones[#ones + 1] = sv.id else zeros[#zeros + 1] = sv.id end
+					end
+				end
+			end
+			cursor = data.nextPageCursor
+			if reachedMore or not cursor then break end
+			task.wait(0.4)
 		end
-		return best and best.id or nil
+		-- 1-player servers first (0-player ones are often already shutting down), then the empty ones
+		local ids = shuffle(ones)
+		for _, id in ipairs(shuffle(zeros)) do ids[#ids + 1] = id end
+		return {table.unpack(ids, 1, math.min(#ids, 8))}
 	end
 
 	local busy, active = false, nil -- one server action at a time
@@ -11180,25 +11668,37 @@ local function buildMain()
 		busy = false
 		flashButton(btn, base, msg)
 	end
+	local function tryNext()
+		if not (busy and active) then return end
+		local id = table.remove(active.queue, 1)
+		if not id then return finish(active.btn, active.base, "Teleport failed") end
+		flashButton(active.btn, active.base, "Teleporting...", true)
+		local sent = pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, id, LocalPlayer) end)
+		if not sent then return tryNext() end
+		local mine = active
+		task.delay(15, function() -- still here: this server did not take us, try the next one
+			if Alive and busy and active == mine then tryNext() end
+		end)
+	end
 	local function runSearch(btn, base, find, noneMsg)
 		if busy then return end
-		busy, active = true, {btn = btn, base = base}
+		busy, active = true, {btn = btn, base = base, queue = {}}
 		flashButton(btn, base, "Searching...", true)
 		task.spawn(function()
-			local ok, id = pcall(find)
+			local ok, ids = pcall(find)
 			if not Alive then return end
-			if not ok then return finish(btn, base, "Search failed") end
-			if not id then return finish(btn, base, noneMsg) end
-			flashButton(btn, base, "Teleporting...", true)
-			local sent = pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, id, LocalPlayer) end)
-			if not sent then return finish(btn, base, "Teleport failed") end
-			task.delay(15, function() -- still here: the teleport did not happen
-				if Alive and busy and active and active.btn == btn then finish(btn, base, "Teleport failed") end
-			end)
+			if not ok then
+				warn("[NEXORA] server search failed: " .. tostring(ids))
+				return finish(btn, base, "Search failed")
+			end
+			if type(ids) == "string" then ids = {ids} end
+			if type(ids) ~= "table" or #ids == 0 then return finish(btn, base, noneMsg) end
+			active.queue = ids
+			tryNext()
 		end)
 	end
 	bind(TeleportService.TeleportInitFailed, function()
-		if busy and active then finish(active.btn, active.base, "Teleport failed") end
+		if busy and active then tryNext() end -- full / closed / restricted server: go to the next candidate
 	end)
 
 	local serverSec = settings:Section("Server", true, 1)
@@ -11343,6 +11843,9 @@ local function buildMain()
 	saveSec:Toggle({Name = "Auto Load Saved Features", Description = "Turns the saved switches on automatically every time the script runs.", Default = readSettings().autoLoad == true, NoSave = true, Callback = function(v)
 		saveSetting("autoLoad", v)
 	end})
+	saveSec:Toggle({Name = "Auto Load Saved Skins", Description = "Puts your saved knife / gun skins back on every time the script runs (save them in the Skin tab).", Default = readSettings().autoSkin == true, NoSave = true, Callback = function(v)
+		saveSetting("autoSkin", v)
+	end})
 	clearBtn = saveSec:Button({Name = "Clear Saved Features", Callback = function()
 		flashButton(clearBtn, "Clear Saved Features", saveSetting("toggles", nil) and "Cleared!" or "Save failed")
 	end})
@@ -11350,7 +11853,7 @@ local function buildMain()
 		local resetBtn
 		resetBtn = saveSec:Button({Name = "Reset Saved Settings", Description = "Forgets the saved switches, FPS cap and toggle key.", Callback = function()
 			local ok = true
-			for _, key in ipairs({"toggles", "autoLoad", "fpsCap", "toggleKey"}) do
+			for _, key in ipairs({"toggles", "autoLoad", "autoSkin", "skins", "fpsCap", "toggleKey"}) do
 				ok = saveSetting(key, nil) and ok
 			end
 			flashButton(resetBtn, "Reset Saved Settings", ok and "Cleared!" or "Save failed")
