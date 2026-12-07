@@ -1,574 +1,1015 @@
--- NEXORA HUB Key System v10
--- StarterGui > LocalScript  (วางส่วนที่ 1 แล้วต่อด้วยส่วนที่ 2)
+--[[
+	NEXORA HUB - Key System (Monochrome)
+	สคริปต์ไฟล์เดียว รันผ่าน executor ได้เลย (รวมทุกส่วนแล้ว)
+	- ธีมขาวดำ 2 แบบ (Obsidian / Snow) เปลี่ยนสีแบบ tween
+	- ปุ่มธงชาติไทย / อังกฤษ สลับภาษาได้ (จำค่าไว้ใน NexoraHub/lang.txt)
+	- ไอคอน Lucide (zap / key-round / globe / message-circle-text) ฝังเป็น PNG ในสคริปต์
+	  ต้องการ writefile + getcustomasset ถ้า executor ไม่รองรับจะใช้ตัวอักษรแทนอัตโนมัติ
+]]
 
-local Players      = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
-local HttpService  = game:GetService("HttpService")
+local Players            = game:GetService("Players")
+local TweenService       = game:GetService("TweenService")
+local HttpService        = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local UserInputService   = game:GetService("UserInputService")
+local player = Players.LocalPlayer
 
-local player    = Players.LocalPlayer
-local playerGui = player:WaitForChild("PlayerGui")
-local camera    = workspace.CurrentCamera
-
-local LOGO_ID   = "rbxassetid://86383017875768"
-local API       = "https://nexora-key.aten131012.workers.dev"
-local KEYPAGE   = "https://nexorascript.netlify.app/#key"
-local DISC_LINK = "https://discord.gg/vHRMNpDsQ4"
-
-local LANG = {
-	EN = {
-		key_title   = "Enter Your Key",
-		key_sub     = "Please enter the key you received to use the script.",
-		placeholder = "Enter key...",
-		confirm     = "CONFIRM",
-		getkey      = "Copy Key Link",
-		discord     = "Copy Discord",
-		checking    = "Checking key...",
-		granted     = "Access granted",
-		wrong       = "Wrong key",
-		server_err  = "Server error. Try again.",
-		device_err  = "Key used on another device",
-		empty       = "Enter your key first",
-		copied      = "Copied!",
-		copy_url    = "nexorascript.netlify.app/#key",
-		disc_url    = "discord.gg/vHRMNpDsQ4",
-	},
-	TH = {
-		key_title   = "ใส่คีย์ของคุณ",
-		key_sub     = "กรุณากรอกคีย์ที่ได้รับเพื่อใช้งานสคริปต์",
-		placeholder = "ใส่คีย์...",
-		confirm     = "ยืนยัน",
-		getkey      = "คัดลอกลิงก์คีย์",
-		discord     = "คัดลอกดิสคอร์ด",
-		checking    = "กำลังตรวจสอบ...",
-		granted     = "เข้าใช้งานได้แล้ว",
-		wrong       = "คีย์ไม่ถูกต้อง",
-		server_err  = "เซิร์ฟเวอร์ผิดพลาด ลองใหม่",
-		device_err  = "คีย์ถูกใช้บนอุปกรณ์อื่น",
-		empty       = "กรุณาใส่คีย์ก่อน",
-		copied      = "คัดลอกแล้ว!",
-		copy_url    = "nexorascript.netlify.app/#key",
-		disc_url    = "discord.gg/vHRMNpDsQ4",
-	},
+-- ════════ ตั้งค่า ════════
+local CONFIG = {
+	NAME         = "NEXORA HUB",
+	LOGO_ID      = "rbxassetid://76668825582999",
+	API          = "https://nexorakeyapi.aten131012.workers.dev",
+	KEY_URL      = "https://nexorakey.aten131012.workers.dev/",
+	WEBSITE_URL  = "https://nexorakey.aten131012.workers.dev/",
+	DISCORD_URL  = "https://discord.gg/vHRMNpDsQ4",
+	DISCORD_CODE = "vHRMNpDsQ4",
+	SCRIPT_URL   = "https://raw.githubusercontent.com/aten131012-dot/nexora/refs/heads/main/NEXORAHUB.txt",
+	REFRESH_SEC  = 60, -- รีเฟรชจำนวนคนในดิสทุกกี่วินาที
 }
-local currentLang = "TH"
-local function T(k) return LANG[currentLang][k] end
+-- เกมที่รองรับ ใส่ PlaceId = true เช่น [1234567890] = true
+local SUPPORTED = {}
+
+local FOLDER    = "NexoraHub"
+local LANG_FILE = FOLDER .. "/lang.txt"
+
+local THEMES = {
+	{ name = "Obsidian",
+	  bg = Color3.fromRGB(24, 24, 24), bg2 = Color3.fromRGB(8, 8, 8), panel = Color3.fromRGB(34, 34, 34),
+	  input = Color3.fromRGB(15, 15, 15), line = Color3.fromRGB(66, 66, 66), accent = Color3.fromRGB(242, 242, 242),
+	  accentText = Color3.fromRGB(12, 12, 12), text = Color3.fromRGB(255, 255, 255), sub = Color3.fromRGB(150, 150, 150) },
+	{ name = "Snow",
+	  bg = Color3.fromRGB(246, 246, 246), bg2 = Color3.fromRGB(222, 222, 222), panel = Color3.fromRGB(255, 255, 255),
+	  input = Color3.fromRGB(236, 236, 236), line = Color3.fromRGB(190, 190, 190), accent = Color3.fromRGB(16, 16, 16),
+	  accentText = Color3.fromRGB(255, 255, 255), text = Color3.fromRGB(14, 14, 14), sub = Color3.fromRGB(112, 112, 112) },
+}
+local themeIndex = 1
+local WHITE = Color3.new(1, 1, 1)
+
+local httpRequest = (syn and syn.request) or (http and http.request) or http_request or request
 
 local HWID
 do
-	local ok, id = pcall(function() return game:GetService("RbxAnalyticsService"):GetClientId() end)
-	HWID = (ok and id and id ~= "") and id or tostring(player.UserId)
+	local ok, id = false, nil
+	if gethwid then ok, id = pcall(gethwid) end
+	if not (ok and id and id ~= "") then
+		ok, id = pcall(function() return game:GetService("RbxAnalyticsService"):GetClientId() end)
+	end
+	HWID = (ok and id and id ~= "") and tostring(id) or tostring(player.UserId)
+end
+
+-- ════════ ภาษา ════════
+local LANG = "th"
+pcall(function()
+	if isfile and readfile and isfile(LANG_FILE) then
+		local v = readfile(LANG_FILE)
+		if v == "th" or v == "en" then LANG = v end
+	end
+end)
+
+local STR = {
+	th = {
+		subtitle = "ระบบคีย์", license = "คีย์สำหรับใช้งาน", placeholder = "วางคีย์ของคุณที่นี่",
+		btn_submit = "ตรวจสอบคีย์", btn_checking = "กำลังตรวจสอบ...", btn_verified = "ยืนยันแล้ว", btn_getkey = "รับคีย์",
+		detected = "เกมที่ตรวจพบ", executor = "ตัวรัน", status = "สถานะ",
+		st_required = "ต้องใช้คีย์", st_checking = "กำลังตรวจสอบ...", st_verified = "ยืนยันแล้ว",
+		game_loading = "กำลังโหลด...", game_unknown = "ไม่ทราบชื่อเกม",
+		game_unsupported = "ไม่อยู่ในรายการ", game_supported = "รองรับ",
+		welcome = "ยินดีต้อนรับกลับ", online = "ออนไลน์", offline = "ออฟไลน์", website = "เว็บไซต์",
+		hint_ready = "วางคีย์ แล้วกดตรวจสอบ", hint_checking = "กำลังติดต่อเซิร์ฟเวอร์...",
+		hint_ok = "ยืนยันสำเร็จ กำลังโหลดสคริปต์", hint_fail = "ตรวจสอบไม่ผ่าน ลองใหม่อีกครั้ง",
+		t_empty = "ยังไม่ได้ใส่คีย์", m_empty = "วางคีย์ในช่องก่อนนะ",
+		t_ok = "คีย์ถูกต้อง", m_ok = "กำลังโหลดสคริปต์...",
+		t_keycopy = "คัดลอกลิงก์คีย์แล้ว", t_disccopy = "คัดลอกลิงก์ Discord แล้ว", t_webcopy = "คัดลอกลิงก์เว็บแล้ว",
+		m_copied = "ลิงก์อยู่ในคลิปบอร์ดแล้ว", t_copyfail = "คัดลอกไม่สำเร็จ", m_copyfail = "ไม่รองรับคลิปบอร์ด",
+		t_theme = "ธีม: ", m_theme = "เปลี่ยนธีมแล้ว", t_lang = "ภาษา: ไทย", m_lang = "เปลี่ยนภาษาแล้ว",
+		e_key_t = "คีย์ไม่ถูกต้อง", e_key_m = "ไม่พบคีย์นี้ในระบบ",
+		e_dev_t = "อุปกรณ์ไม่ตรงกัน", e_dev_m = "คีย์ผูกกับอุปกรณ์อื่นอยู่",
+		e_exp_t = "คีย์หมดอายุ", e_exp_m = "กรุณาขอคีย์ใหม่",
+		e_srv_t = "เซิร์ฟเวอร์ผิดพลาด", e_srv_m = "ลองใหม่อีกครั้งในอีกสักครู่",
+		e_http_t = "ไม่รองรับ", e_http_m = "executor ไม่มี HTTP request",
+	},
+	en = {
+		subtitle = "Key System", license = "License key", placeholder = "Paste your key here",
+		btn_submit = "Verify key", btn_checking = "Checking...", btn_verified = "Verified", btn_getkey = "Get a key",
+		detected = "Detected game", executor = "Executor", status = "Status",
+		st_required = "Key required", st_checking = "Checking...", st_verified = "Verified",
+		game_loading = "Loading...", game_unknown = "Unknown game",
+		game_unsupported = "Not in our list", game_supported = "Supported",
+		welcome = "Welcome Back", online = "Online", offline = "Offline", website = "Website",
+		hint_ready = "Paste your key, then verify.", hint_checking = "Contacting server...",
+		hint_ok = "Verified. Loading script...", hint_fail = "Verification failed. Try again.",
+		t_empty = "Empty key", m_empty = "Paste your key in the box first.",
+		t_ok = "Key accepted", m_ok = "Loading script...",
+		t_keycopy = "Key link copied", t_disccopy = "Discord link copied", t_webcopy = "Website link copied",
+		m_copied = "The link is in your clipboard.", t_copyfail = "Copy failed", m_copyfail = "Clipboard not supported.",
+		t_theme = "Theme: ", m_theme = "Theme applied.", t_lang = "Language: English", m_lang = "Language changed.",
+		e_key_t = "Invalid key", e_key_m = "This key does not exist.",
+		e_dev_t = "Device mismatch", e_dev_m = "Key is bound to another device.",
+		e_exp_t = "Key expired", e_exp_m = "Get a new key.",
+		e_srv_t = "Server error", e_srv_m = "Try again in a moment.",
+		e_http_t = "Unsupported", e_http_m = "Executor has no HTTP request.",
+	},
+}
+local function T(k) return STR[LANG][k] or STR.en[k] or k end
+
+-- ════════ ไอคอน (PNG ฝังในสคริปต์) ════════
+local ICON_DATA = {
+	zap = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoBAMAAAB+0KVeAAAAMFBMVEUAAAD///////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAABOBIVFAAAAEHRSTlMA/UsNMpSrcdMAAAAAAAAATH+2oAAAAT9JREFUeNqFk8FKAzEURU+STrVYal+h0IUw476LblwWZud2vkDwD5T+mT+iK3fi7FoUSkDF1raOiySdjArNanLnJO/ddwkcWJezv5oWKdyXqsVzS/LifteghU3+S0xp9ymborZ0MrKmmKLKPhYAE0A4fZsnTw0yRZUVW2JRW3qY0KCuQcZMY1FbemB9nWBGBsD1yG9NKG0xz+YjOp6iSlB8iYxmnnQg+gjYPb470oFsc4B1ARqMpQfAnYgMmYCC9ola7vtIupVFw4arurkzCjBwnAzWIunCN7NaoCDpArReXSRqCRq+IdR2dtGwu7iJJx25v5UJaJEsHnI/eahBH0frvvoMdvekQkU3enHMNJSuj3dW1mYrNW9klFPWYJi/DH0kEVlRxaD+z4yPmF18oxO3BU3XbuAyyv95BNmhZ/IDE3xQAkaS3EcAAAAASUVORK5CYII=",
+	key = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoBAMAAAB+0KVeAAAAMFBMVEUAAAD///////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAABOBIVFAAAAEHRSTlMA/UwvEZCv0m0AAAAAAAAAMlhCkgAAAXpJREFUeNqFkj1LA0EQhp/dXBKLYDIGLURCbEQIaJRgnUYb0wQLISIYFFu1slEwYG/jD0jlH7C1uMpSUtiKqSQWiVeJ+HGx2PvYBMFtZnj23Xd2dgf+WAkrd9YO33pj+2siIlujbENEROQA0JFPycTbquVZdqmnZ5eefmr3cZETOQBoyUzsmJJps9mUi8izxCYA3y9cR7BM1yR3qMhSpoFEcx+aEmKd1X1I53hl3lvWYbe7wGejAUW6joEKD0jdAG5uL1AOAfhq7AC0nfB4DvCvgGonbNOfeHwPLqI+FqNCfvQIKTeAtagLx/WDPOkyF55mGMAauhPAM2omSYqU4z+pmqwueYAKzoJI3rx88oVCD1aejyr3UOhZQh1/XOjobBu2b25A3dV9khk4fcgWzu3SKhAFqyV5QMmlPRkiRUBJMUY6geqyfpKzdXqID5k2WEqls0MPATWwlCakpwb2oJrwOTKsDigZH2+tbZcQfh8DZEagglWPyQ7/rl+yN0xwu+zctwAAAABJRU5ErkJggg==",
+	globe = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoBAMAAAB+0KVeAAAAMFBMVEUAAAD///////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAABOBIVFAAAAEHRSTlMA/cQPLm+vkE4AAAAAAAAAyheMWAAAAchJREFUeNp90j1rFUEUgOFnZ3djGnEHoiIqxsJGRBcbBUHvlTSKwtVG8AvzD/wJ/hn7FGJ9VbBeRaKF6A0KKggZJJiPm5u12MQgilMcZt4zwxzOefnHyn9v5s5Off0zV9yMMcYTve6UdexoAuXJIQTI73XM+G39G15cUCIb2Pi8A6cbxTHloP3RM3m0/fv1UXm4TVVKS69uvWtWCBRDt5ueo68Vk0XrXQX9uF8eDzAfazfiDIGRO4ItRmY9FQimUzk0cZeXGpuDcU9ua9pHdTKS7RmvtllaS8El95iVaAUWrQgqQ6qyYTLI2JTJra9/ZCn8xPEPa9pDq6tBysm1UKupWyHfbanhdiYr9mYVy1mFNkXadKbItMt0gWWowr9mVLT+ep7kcUYX6MeafqzD9pgK6EGlCZMqY2ICjYYqE9TjmqqDJflCLkhmqduaPLUEreCZFyQDSi2nXBMEeW1oxJZNeTISul5PecIFDxSpHAo0HpsIzGpc7epQxPjQfOwV8aBzMfbI2boyWjzxLY2PpXZj7t2eN502T4y/HLByxvz9Bed3VOw3uxJ/37Hu+YMdNnXkb2mz07vS2vzUh5mObd9Efnnf+8Z/1i/4q5//0qUPCQAAAABJRU5ErkJggg==",
+	chat = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoBAMAAAB+0KVeAAAAMFBMVEUAAAD///////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAABOBIVFAAAAEHRSTlMA/cYRSS5uro0AAAAAAAAAqzOfPAAAAbtJREFUeNp9kjFrU1EUx3/33ncTWqPJaQ2Jg9KAiBRKn0KKICUvk1BEKwUVBFE6ODmEOrp0dulH8BuYXYQsbqW8ItoWHJ5bQBsymHaQ5Drcl6RPimc6/P7n3MP9nwPnhJlk9bu57j/a05qI3FjPsG0REZGKpwrAvt1J1Xw1Hr/ZaMPWzP5aIx7aXioHIlXf91IkSmFTqmH6dksu+8yKvBhPzIn4nttj1XfNg4aH3J/CzwSgsAXVo14EcJ9ge6fRVuRn9bG55OuWO9xKiolmkdcTBxL4ygBNSJuhH69CGGKAWiXrTWsOY5weZOBM96bWjLKVJQgcCnj10ZONdyQsqNwF18cW0jLVQ5WW9Xk70iMM/HnsnZdNCAEr5WxZU9b1yG9kGhFt466cnmbgj9FAE7kQ0xIR2QKwfYdB9aPYHAB8OQGs1Seab3RwAP5razwjwAHD60VQP4+BsJMAeVk4MyaQCmgWic7AVQqgKdGfsjsxS6mp00OrSRkwHOV/rzxZLR8C5nnMUgIquGgefAC1sRc/uvqe+e+AmljpT7GbWgdU0mOy1YlVc5uYeyIib8b+Y5q/YqAu13Zj/hN/AdcXZHixAh7EAAAAAElFTkSuQmCC",
+	moon = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoBAMAAAB+0KVeAAAAMFBMVEUAAAD///////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAABOBIVFAAAAEHRSTlMA/RDMro9qTDEAAAAAAAAAicnH/QAAAWNJREFUeNqtkrtOAlEURdecGcCEQg5grCRDiBUN2JNAYewMjSXEwg+AxA+wMHYWdpbG+AF2/oCFhTF0VsrExjeglcYBLGYG5tZ6m5Os7H2zzwP+9Oywyk62chtBKyjJskfixYTJNOC8RlAApAwwxoBFDwfaxO2yiJN7tt8MZRFJ3+NgwAI1b8qXkTP1bg9GknKf4kqfgscU17C32QSLkdFpNQckNBNXimcDVpA4ggl8wJ+NBhCmTIBJxe8Y0AWocxqALRdwtA6QUO0AdLWJRBP9cTnbg/0TwIEw4Sfjo3X/MPjTwgPgrg7XPSCDzBNehI26WKDRchZafav0fT4EaOTis6jmQaAyqc+h4wWd2Zqdw6JWQMDBmvklQ2hraHPm1qVwRw9chlKpsRLCPuPlAHZ7DCJTSXXDBdlVXZvfUqOHuEw8gosIUj2ujqbD4QhpXcWWl2yoqua3jfuEg5uP0jH/8n4BgtZQCXRabOcAAAAASUVORK5CYII=",
+	sun = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoBAMAAAB+0KVeAAAAMFBMVEUAAAD///////////////////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAABOBIVFAAAAEHRSTlMA/gvOLrJqS44AAAAAAAAAOezfdwAAAVJJREFUeNqFkz9LA0EQxX/ZnCiikMklYCPZ/DFpBHNJY6McQnoDIY2dkNqYT+CfT+I3ObGzErHPFYKdShSCch4Wt5fkMCZbvR32vZk3MwsLj9JTOEFn4wlMT9DX2/jvS63m0GflAWswvddcEzy40UAmBaj1JxPUYRa42wWKfqxXlnzMbksj1nXEjZAltjb0cKR8qBxBqAv+pIQB6lpkX1PTs6Wdi4jkzCVlxDYB2PNmHRWwHNtllDB2KRewJlsJs5IHVFu0ofeaXVRUmkbTa3bBEhF3VbIARelbIuJGiX5inYeIHnRKLS9kBeAYP+iUWp554USJ7ETn68EVVL10YnAf4/uT3Pd74WWpzaAOkPZmNV1uB1DboDJ1WbZ11GTlNPhvHHMHp4BDtuOte+TZBH31Gm/dUIeGs3oK4NgA1X6i+e388q1bEMyk5qz3585w4Uf5BXm6QmmiZqTYAAAAAElFTkSuQmCC",
+	x = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoBAMAAAB+0KVeAAAAMFBMVEUAAAD///////////////////8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACZvacIAAAAEHRSTlMA/xTXiLAAAAAAAAAAAAAAkLcWhQAAALtJREFUeNrV0r8KwjAQgPGPc3Kwg6Ngm4JDn0LB91/0BZoWwa1/gnNwSO7aPkIzlY8fPXIEdnRuz+2XAFxfLjU5vS0SzynWHos9nQOQgtJi6xKtvQwWY6BzIAWVX/6ZqEIdFOicQQ5p7NyMl+NX4rSSxEBnUCVzM04KVRIDBi1ujkYpyNdaxdqL0w1olIIqGBWDQ2tUDPpoVFjWY1QM2rJy1PUoFYAyXyYG+tWgtEfa1aDPI986/u57epp/LzxLPBu8gxcAAAAASUVORK5CYII=",
+	flag_en = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAMAAAC7IEhfAAAASFBMVEXIEC79+PkAAAAAIGiptMzPS2IAFGNAWI6/x9nJM00AIGihrMeHjrc5UYm+U22wuNEAIGkAAIChYYGPnbykkq2eYXmdXYTrvscp5518AAAAGHRSTlP//gD8+PsT///9lKUqn+ZeZgJNYqUqPP9FlnL3AAAA+ElEQVR42q3V2RLCIAwF0NyyKAXrrv//p6YgLSjV1PE+ZYbz0KFJoK5K8INxRM4MPtQnVNS21wA9A+jeNqHtlaqhUgWlgr3DglLpGnCSCVqllqBSdobZtWGSEe4+w12GHtvNMtxscUkwgJPoO2QGQ6cINZDpK0yMyIzwZIBMa5gZmXtgyOVEUUJkxoVmiDoVnNPRXgb35GXQkyFRDDkZdHL4//z/G8XXI75w8S8UN0Xs26mdmpBPB4ZhYq3GfdLbOApDZu1RQOzbEV4zWxouIKRxvXwbV792AXTHj7A/rl9S8rXHObTh4efVvGLZx5y1c+Pz4Zw+1ycPh+wLzRSO1UUAAAAASUVORK5CYII=",
+	flag_th = "iVBORw0KGgoAAAANSUhEUgAAACgAAAAoCAMAAAC7IEhfAAAASFBMVEWlECxhU2zbsrukGDDPiZfw6+98c4mlGC+QaHm9XG3VoKs4NVOkGTCqVVWAgIBEP1zduMAtKkrz9PcAAACkGDBvbYO/YnOkGDAE7PCSAAAAGHRSTlMY8c3MLf/8XmXPm/+uBgL/3P//AP3//5DhCdbhAAAAw0lEQVR42sXV6QqDMBAE4DFR493qps37v2k96tVqMgil80fBj4C4O0J2gXGVtlZXzuDjyfbe9WaNdjiEcPYrGwoP21H43SqnC7Q9jcYK6/zpSV4vUHXeqBkWXSDFBOMkBJN4hKoLRg0wDrvhSMidgP2RkPRBJBVkLZUMEQejH8AbCznXlihZ+Me3piH9CemhYOZ2GrPwJrwHl14FfrnodeULQBp/pTSbkrKe4Ert9THHzlyu5iN6Uvbzj2EsX73/JYjIC5JBbfS86LTBAAAAAElFTkSuQmCC",
+}
+
+local FALLBACK = { zap = "⚡", key = "🔑", globe = "🌐", chat = "💬", moon = "☾", sun = "☀", x = "✕" }
+local ICON = {}
+do
+	local getAsset = getcustomasset or getsynasset
+	local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	local lookup = {}
+	for i = 1, 64 do lookup[B64:byte(i)] = i - 1 end
+	local function decode(s)
+		local out, n, buf, bits = {}, 0, 0, 0
+		for i = 1, #s do
+			local v = lookup[s:byte(i)]
+			if v then
+				buf = buf * 64 + v
+				bits = bits + 6
+				if bits >= 8 then
+					bits = bits - 8
+					local byte = math.floor(buf / 2 ^ bits)
+					buf = buf % 2 ^ bits
+					n = n + 1
+					out[n] = string.char(byte)
+				end
+			end
+		end
+		return table.concat(out)
+	end
+	if getAsset and writefile then
+		pcall(function()
+			if makefolder and not (isfolder and isfolder(FOLDER)) then makefolder(FOLDER) end
+		end)
+		for name, data in pairs(ICON_DATA) do
+			pcall(function()
+				local path = FOLDER .. "/" .. name .. "_v2.png"
+				if not (isfile and isfile(path)) then writefile(path, decode(data)) end
+				local asset = getAsset(path)
+				if asset and asset ~= "" then ICON[name] = asset end
+			end)
+		end
+	end
 end
 
 -- ════════ HELPERS ════════
-local WHITE = Color3.new(1, 1, 1)
 local function new(class, props, parent)
 	local o = Instance.new(class)
 	for k, v in pairs(props) do o[k] = v end
 	o.Parent = parent
 	return o
 end
-local function corner(o, r) return new("UICorner", {CornerRadius = UDim.new(0, r)}, o) end
+local function round(o, r) return new("UICorner", { CornerRadius = r or UDim.new(0.5, 0) }, o) end
 local function stroke(o, col, th, tr)
-	return new("UIStroke", {Color = col, Thickness = th or 1, Transparency = tr or 0}, o)
+	return new("UIStroke", { Color = col, Thickness = th or 1, Transparency = tr or 0 }, o)
 end
 local function tw(o, t, p, style, dir)
-	TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), p):Play()
+	local tween = TweenService:Create(o, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), p)
+	tween:Play()
+	return tween
+end
+local function copy(text)
+	return (pcall(function() setclipboard(text) end))
+end
+
+-- ผูกสีกับธีม: เปลี่ยนธีมแล้วสีเปลี่ยนตาม (tween)
+local bindings = {}
+local function bind(obj, prop, key)
+	table.insert(bindings, { obj, prop, key })
+	obj[prop] = THEMES[themeIndex][key]
+end
+
+-- ข้อความที่เปลี่ยนตามภาษา
+local localized = {}
+local function reg(obj, key, prop)
+	table.insert(localized, { obj, key, prop or "Text" })
+	obj[prop or "Text"] = T(key)
+end
+
+local function txt(parent, o)
+	local l = new("TextLabel", {
+		Size = o.size, Position = o.pos, BackgroundTransparency = 1, Text = o.text or "",
+		Font = o.font or Enum.Font.Gotham, TextSize = o.ts or 11,
+		TextXAlignment = o.align or Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd, RichText = o.rich or false,
+	}, parent)
+	if o.col then bind(l, "TextColor3", o.col) end
+	if o.key then reg(l, o.key) end
+	return l
+end
+
+local function icon(parent, name, size, pos, colKey)
+	local o
+	if ICON[name] then
+		o = new("ImageLabel", {
+			Size = UDim2.fromOffset(size, size), Position = pos or UDim2.new(), BackgroundTransparency = 1,
+			Image = ICON[name], ScaleType = Enum.ScaleType.Fit,
+		}, parent)
+		if colKey then bind(o, "ImageColor3", colKey) end
+	else
+		o = new("TextLabel", {
+			Size = UDim2.fromOffset(size, size), Position = pos or UDim2.new(), BackgroundTransparency = 1,
+			Text = FALLBACK[name] or "•", TextSize = size - 2, Font = Enum.Font.GothamBold,
+		}, parent)
+		if colKey then bind(o, "TextColor3", colKey) end
+	end
+	return o
+end
+local function setIcon(o, name)
+	if o:IsA("ImageLabel") then
+		if ICON[name] then o.Image = ICON[name] end
+	else
+		o.Text = FALLBACK[name] or "•"
+	end
+end
+
+local function pressFx(b)
+	local sc = new("UIScale", {}, b)
+	b.MouseButton1Down:Connect(function() tw(sc, 0.08, { Scale = 0.96 }) end)
+	b.MouseButton1Up:Connect(function() tw(sc, 0.12, { Scale = 1 }, Enum.EasingStyle.Back) end)
+	b.MouseLeave:Connect(function() tw(sc, 0.1, { Scale = 1 }) end)
+end
+local function hoverBg(b, over, rest)
+	b.MouseEnter:Connect(function() tw(b, 0.12, { BackgroundTransparency = over }) end)
+	b.MouseLeave:Connect(function() tw(b, 0.12, { BackgroundTransparency = rest }) end)
+end
+local function hoverStroke(b)
+	local s = b:FindFirstChildOfClass("UIStroke")
+	if not s then return end
+	b.MouseEnter:Connect(function() tw(s, 0.12, { Transparency = 0 }) end)
+	b.MouseLeave:Connect(function() tw(s, 0.12, { Transparency = 0.3 }) end)
+end
+
+-- ลบอันเก่าถ้ารันซ้ำ
+local GUI_NAME = "NexoraKeyMono"
+do
+	local roots = {}
+	local ok, h = pcall(function() return gethui and gethui() end)
+	if ok and typeof(h) == "Instance" then table.insert(roots, h) end
+	pcall(function() table.insert(roots, game:GetService("CoreGui")) end)
+	table.insert(roots, player:WaitForChild("PlayerGui"))
+	for _, r in ipairs(roots) do
+		local old = r:FindFirstChild(GUI_NAME)
+		if old then pcall(function() old:Destroy() end) end
+	end
 end
 
 -- ════════ ROOT ════════
-local ScreenGui = new("ScreenGui", {
-	Name = "NexoraKey", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999,
-}, playerGui)
-
-local Backdrop = new("Frame", {
-	Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0),
-	BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1,
-}, ScreenGui)
-
-local BgLogo = new("ImageLabel", {
-	Size = UDim2.fromOffset(220, 220), AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1,
-	Image = LOGO_ID, ImageTransparency = 0.88, ScaleType = Enum.ScaleType.Fit, ZIndex = 2,
-}, ScreenGui)
-task.spawn(function()
-	while BgLogo.Parent do
-		tw(BgLogo, 2.8, {ImageTransparency = 0.80}, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut); task.wait(2.8)
-		tw(BgLogo, 2.8, {ImageTransparency = 0.93}, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut); task.wait(2.8)
+local Gui = new("ScreenGui", {
+	Name = GUI_NAME, ResetOnSpawn = false, IgnoreGuiInset = true,
+	DisplayOrder = 999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+})
+do
+	local ok, hui = pcall(function() return gethui and gethui() end)
+	if ok and typeof(hui) == "Instance" then
+		Gui.Parent = hui
+	else
+		local okC = pcall(function() Gui.Parent = game:GetService("CoreGui") end)
+		if not (okC and Gui.Parent) then Gui.Parent = player:WaitForChild("PlayerGui") end
 	end
-end)
+end
 
-local LCanvas = new("Frame", {
-	Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 3,
-}, ScreenGui)
-
--- ════════ CARD 400x204 (ย่อตามหน้าจออัตโนมัติ) ════════
-local CARD_W, CARD_H, LEFT_W, RADIUS = 400, 204, 138, 18
-
-local Card = new("Frame", {
-	Name = "Card", Size = UDim2.fromOffset(CARD_W, CARD_H),
-	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.68, 0),
-	BackgroundColor3 = Color3.fromRGB(8, 8, 8), BackgroundTransparency = 1,
-	BorderSizePixel = 0, ZIndex = 10,
-}, ScreenGui)
-corner(Card, RADIUS)
-
--- ขอบเรืองแสงวิ่งรอบการ์ด
-local CardStroke = stroke(Card, WHITE, 1.5, 0)
-local CGrad = new("UIGradient", {
-	Rotation = 0,
-	Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0,   0.88),
-		NumberSequenceKeypoint.new(0.40, 0.88),
-		NumberSequenceKeypoint.new(0.50, 0),
-		NumberSequenceKeypoint.new(0.60, 0.88),
-		NumberSequenceKeypoint.new(1,   0.88),
-	}),
-}, CardStroke)
-task.spawn(function()
-	local r = 0
-	while Card.Parent do r = (r + 2.2) % 360; CGrad.Rotation = r; task.wait(0.016) end
-end)
-
--- scale ตามหน้าจอ + intro
-local Scale = new("UIScale", {}, Card)
-local baseScale, introDone = 1, false
+local conns = {}
+local isOpen = true
+local W, H = 520, 280
+local Stage = new("Frame", {
+	Size = UDim2.fromOffset(0, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1,
+}, Gui)
+local StageScale = new("UIScale", {}, Stage)
+local baseScale = 1
 local function fit()
-	local vp = camera.ViewportSize
-	baseScale = math.clamp(math.min(vp.X * 0.9 / CARD_W, vp.Y * 0.66 / CARD_H), 0.55, 1)
-	if introDone then Scale.Scale = baseScale end
+	local cam = workspace.CurrentCamera
+	if not cam then return end
+	local vp = cam.ViewportSize
+	baseScale = math.clamp(math.min(vp.X * 0.95 / (W + 40), vp.Y * 0.92 / (H + 30)), 0.45, 1.2)
+	if isOpen then StageScale.Scale = baseScale end
 end
 fit()
-Scale.Scale = baseScale * 0.88
-camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
-
--- ════════ LEFT PANEL (มุมซ้ายมน / ขวาเรียบ) ════════
-local LeftPanel = new("Frame", {
-	Size = UDim2.new(0, LEFT_W, 1, 0), BackgroundColor3 = Color3.fromRGB(5, 5, 5),
-	BorderSizePixel = 0, ZIndex = 11,
-}, Card)
-corner(LeftPanel, RADIUS)
-new("Frame", { -- ตัวอุดฝั่งขวาให้เรียบ
-	Size = UDim2.new(0, RADIUS + 2, 1, 0), Position = UDim2.new(1, -(RADIUS + 2), 0, 0),
-	BackgroundColor3 = Color3.fromRGB(5, 5, 5), BorderSizePixel = 0, ZIndex = 11,
-}, LeftPanel)
-new("Frame", {
-	Size = UDim2.new(0, 1, 1, 0), Position = UDim2.new(1, -1, 0, 0),
-	BackgroundColor3 = WHITE, BackgroundTransparency = 0.85, BorderSizePixel = 0, ZIndex = 12,
-}, LeftPanel)
-
--- วงคลื่นแผ่ออกจากโลโก้
-local Pulse = new("Frame", {
-	Size = UDim2.fromOffset(110, 110), AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, ZIndex = 12,
-}, LeftPanel)
-corner(Pulse, 99)
-local PStroke = stroke(Pulse, WHITE, 1.2, 0.5)
-task.spawn(function()
-	while Pulse.Parent do
-		Pulse.Size = UDim2.fromOffset(110, 110); PStroke.Transparency = 0.5
-		tw(Pulse, 1.9, {Size = UDim2.fromOffset(134, 134)})
-		tw(PStroke, 1.9, {Transparency = 1})
-		task.wait(2.2)
-	end
-end)
-
-local Ring = new("ImageLabel", {
-	Size = UDim2.fromOffset(130, 130), AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1,
-	Image = "rbxassetid://6401145959", ImageTransparency = 0.8, ZIndex = 12,
-}, LeftPanel)
-local Logo = new("ImageLabel", {
-	Size = UDim2.fromOffset(112, 112), AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1,
-	Image = LOGO_ID, ScaleType = Enum.ScaleType.Fit, ZIndex = 13,
-}, LeftPanel)
-task.spawn(function()
-	local r = 0
-	while Ring.Parent do r = (r + 1.2) % 360; Ring.Rotation = r; task.wait(0.016) end
-end)
-task.spawn(function()
-	while Logo.Parent do
-		tw(Logo, 2, {ImageTransparency = 0.15}, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut); task.wait(2)
-		tw(Logo, 2, {ImageTransparency = 0},    Enum.EasingStyle.Sine, Enum.EasingDirection.InOut); task.wait(2)
-	end
-end)
-
--- อนุภาคลอยขึ้น
-task.spawn(function()
-	while LeftPanel.Parent do
-		local s = math.random(2, 3)
-		local x = math.random(18, LEFT_W - 18)
-		local p = new("Frame", {
-			Size = UDim2.fromOffset(s, s), Position = UDim2.fromOffset(x, CARD_H - 24),
-			BackgroundColor3 = WHITE, BackgroundTransparency = 0.55, BorderSizePixel = 0, ZIndex = 12,
-		}, LeftPanel)
-		corner(p, 99)
-		local life = math.random(30, 50) / 10
-		TweenService:Create(p, TweenInfo.new(life, Enum.EasingStyle.Linear), {
-			Position = UDim2.fromOffset(x + math.random(-12, 12), 24), BackgroundTransparency = 1,
-		}):Play()
-		task.delay(life + 0.1, function() p:Destroy() end)
-		task.wait(0.4)
-	end
-end)
-
--- ════════ RIGHT PANEL ════════
-local RP = new("Frame", {
-	Size = UDim2.new(1, -LEFT_W, 1, 0), Position = UDim2.new(0, LEFT_W, 0, 0),
-	BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 11,
-}, Card)
-
--- header (มุมขวาบนมน)
-local HDR_H = 38
-local HDR_COL = Color3.fromRGB(11, 11, 11)
-local Header = new("Frame", {
-	Size = UDim2.new(1, 0, 0, HDR_H), BackgroundColor3 = HDR_COL, BorderSizePixel = 0, ZIndex = 12,
-}, RP)
-corner(Header, RADIUS)
-new("Frame", { -- อุดซ้าย
-	Size = UDim2.new(0, RADIUS + 2, 1, 0), BackgroundColor3 = HDR_COL, BorderSizePixel = 0, ZIndex = 12,
-}, Header)
-new("Frame", { -- อุดล่าง
-	Size = UDim2.new(1, 0, 0, HDR_H / 2), Position = UDim2.new(0, 0, 1, -HDR_H / 2),
-	BackgroundColor3 = HDR_COL, BorderSizePixel = 0, ZIndex = 12,
-}, Header)
-new("Frame", {
-	Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1),
-	BackgroundColor3 = WHITE, BackgroundTransparency = 0.85, BorderSizePixel = 0, ZIndex = 13,
-}, Header)
-new("TextLabel", {
-	Size = UDim2.new(0, 18, 1, 0), Position = UDim2.new(0, 10, 0, 0),
-	BackgroundTransparency = 1, Text = "//", TextColor3 = WHITE, TextTransparency = 0.6,
-	Font = Enum.Font.GothamBold, TextSize = 12, ZIndex = 13,
-}, Header)
-new("TextLabel", {
-	Size = UDim2.new(0, 120, 0, 16), Position = UDim2.new(0, 30, 0, 5),
-	BackgroundTransparency = 1, Text = "NEXORA HUB", TextColor3 = WHITE,
-	Font = Enum.Font.GothamBold, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 13,
-}, Header)
-new("TextLabel", {
-	Size = UDim2.new(0, 120, 0, 10), Position = UDim2.new(0, 30, 0, 23),
-	BackgroundTransparency = 1, Text = "POWERED BY NEXORA", TextColor3 = Color3.fromRGB(100, 100, 100),
-	Font = Enum.Font.Gotham, TextSize = 7, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 13,
-}, Header)
-
-local LangBtn = new("TextButton", {
-	Size = UDim2.fromOffset(32, 20), AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -40, 0.5, 0), BackgroundColor3 = Color3.fromRGB(18, 18, 18),
-	BorderSizePixel = 0, AutoButtonColor = false, Text = "EN",
-	TextColor3 = Color3.fromRGB(150, 150, 150), Font = Enum.Font.GothamBold, TextSize = 9, ZIndex = 15,
-}, Header)
-corner(LangBtn, 6)
-local LangStroke = stroke(LangBtn, Color3.fromRGB(50, 50, 50))
-
-local CloseBtn = new("TextButton", {
-	Size = UDim2.fromOffset(24, 20), AnchorPoint = Vector2.new(1, 0.5),
-	Position = UDim2.new(1, -10, 0.5, 0), BackgroundColor3 = Color3.fromRGB(18, 18, 18),
-	BorderSizePixel = 0, AutoButtonColor = false, Text = "", ZIndex = 15,
-}, Header)
-corner(CloseBtn, 6)
-local CloseStroke = stroke(CloseBtn, Color3.fromRGB(50, 50, 50))
-local xBars = {}
-for _, rot in ipairs({45, -45}) do
-	table.insert(xBars, new("Frame", {
-		Size = UDim2.fromOffset(10, 1.5), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5), Rotation = rot,
-		BackgroundColor3 = Color3.fromRGB(150, 150, 150), BorderSizePixel = 0, ZIndex = 16,
-	}, CloseBtn))
+StageScale.Scale = baseScale * 0.82
+if workspace.CurrentCamera then
+	table.insert(conns, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit))
 end
 
--- หัวข้อ
-local KTitle = new("TextLabel", {
-	Size = UDim2.new(1, -28, 0, 16), Position = UDim2.new(0, 14, 0, 46),
-	BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(240, 240, 240),
-	Font = Enum.Font.GothamBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12,
-}, RP)
-local KSub = new("TextLabel", {
-	Size = UDim2.new(1, -28, 0, 12), Position = UDim2.new(0, 14, 0, 62),
-	BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(125, 125, 125),
-	Font = Enum.Font.Gotham, TextSize = 9, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12,
-}, RP)
+-- ════════ การ์ดหลัก (CanvasGroup เพื่อ fade ทั้งก้อน) ════════
+local Card = new("CanvasGroup", {
+	Name = "Card", Size = UDim2.fromOffset(150, 96), AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 1, BorderSizePixel = 0, GroupTransparency = 1,
+}, Stage)
+round(Card, UDim.new(0, 16))
+bind(stroke(Card, WHITE, 1.2, 0.2), "Color", "line")
+-- พื้นหลังไล่สีต้องอยู่ใน Frame แยก (UIGradient บน CanvasGroup จะคูณสีทั้งก้อนจนทุกอย่างดำ)
+local CardBG = new("Frame", { Name = "BG", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 0 }, Card)
+round(CardBG, UDim.new(0, 16))
+local CardGrad = new("UIGradient", { Rotation = 90 }, CardBG)
+CardGrad.Color = ColorSequence.new(THEMES[1].bg, THEMES[1].bg2)
 
--- ช่องใส่คีย์
-local IWrap = new("Frame", {
-	Size = UDim2.new(1, -28, 0, 32), Position = UDim2.new(0, 14, 0, 80),
-	BackgroundColor3 = Color3.fromRGB(13, 13, 13), BorderSizePixel = 0, ZIndex = 12,
-}, RP)
-corner(IWrap, 8)
-local IStroke = stroke(IWrap, Color3.fromRGB(48, 48, 48))
+local refreshDynamic -- กำหนดทีหลัง (อัปเดตข้อความที่เปลี่ยนตามสถานะ/ภาษา/ธีม)
 
-local LockLbl = new("TextLabel", {
-	Size = UDim2.new(0, 24, 1, 0), Position = UDim2.new(1, -26, 0, 0),
-	BackgroundTransparency = 1, Text = "🔒", TextSize = 11,
-	TextColor3 = Color3.fromRGB(150, 150, 150), Font = Enum.Font.GothamBold, ZIndex = 14,
-}, IWrap)
+local function applyTheme(i, animate)
+	local old = THEMES[themeIndex]
+	themeIndex = i
+	local Th = THEMES[i]
+	local info = TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+	for _, b in ipairs(bindings) do
+		if animate then
+			TweenService:Create(b[1], info, { [b[2]] = Th[b[3]] }):Play()
+		else
+			b[1][b[2]] = Th[b[3]]
+		end
+	end
+	if animate then
+		local nv = new("NumberValue", { Value = 0 })
+		local c
+		c = nv.Changed:Connect(function(v)
+			CardGrad.Color = ColorSequence.new(old.bg:Lerp(Th.bg, v), old.bg2:Lerp(Th.bg2, v))
+		end)
+		TweenService:Create(nv, info, { Value = 1 }):Play()
+		task.delay(0.45, function()
+			c:Disconnect()
+			nv:Destroy()
+			CardGrad.Color = ColorSequence.new(Th.bg, Th.bg2)
+		end)
+	else
+		CardGrad.Color = ColorSequence.new(Th.bg, Th.bg2)
+	end
+	if refreshDynamic then refreshDynamic() end
+end
+
+-- ── ซ้าย: โลโก้ + ใส่คีย์ ──
+new("ImageLabel", {
+	Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(18, 16), BackgroundTransparency = 1,
+	Image = CONFIG.LOGO_ID, ScaleType = Enum.ScaleType.Fit,
+}, Card)
+txt(Card, { size = UDim2.fromOffset(200, 18), pos = UDim2.fromOffset(56, 14), text = CONFIG.NAME,
+	font = Enum.Font.GothamBold, ts = 15, col = "text" })
+txt(Card, { size = UDim2.fromOffset(200, 14), pos = UDim2.fromOffset(56, 33), key = "subtitle", ts = 10, col = "sub" })
+
+txt(Card, { size = UDim2.fromOffset(200, 14), pos = UDim2.fromOffset(18, 66), key = "license", ts = 10, col = "sub" })
+
+local IWrap = new("Frame", { Size = UDim2.fromOffset(270, 36), Position = UDim2.fromOffset(18, 84), BorderSizePixel = 0 }, Card)
+round(IWrap, UDim.new(0, 9))
+bind(IWrap, "BackgroundColor3", "input")
+local IStroke = stroke(IWrap, WHITE, 1, 0.1)
+bind(IStroke, "Color", "line")
+icon(IWrap, "key", 15, UDim2.fromOffset(10, 10.5), "sub")
 local KeyInput = new("TextBox", {
-	Size = UDim2.new(1, -36, 1, 0), Position = UDim2.new(0, 10, 0, 0),
-	BackgroundTransparency = 1, Text = "", PlaceholderColor3 = Color3.fromRGB(80, 80, 80),
-	TextColor3 = Color3.fromRGB(220, 220, 220), Font = Enum.Font.Code, TextSize = 11,
-	TextXAlignment = Enum.TextXAlignment.Left, ClearTextOnFocus = false, ZIndex = 13,
+	Size = UDim2.new(1, -40, 1, 0), Position = UDim2.fromOffset(32, 0), BackgroundTransparency = 1,
+	Text = "", Font = Enum.Font.Gotham, TextSize = 12,
+	ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left,
 }, IWrap)
-KeyInput.Focused:Connect(function()
-	tw(IStroke, 0.2, {Color = Color3.fromRGB(210, 210, 210), Thickness = 1.5})
-	tw(IWrap, 0.2, {BackgroundColor3 = Color3.fromRGB(18, 18, 18)})
-end)
-KeyInput.FocusLost:Connect(function()
-	tw(IStroke, 0.2, {Color = Color3.fromRGB(48, 48, 48), Thickness = 1})
-	tw(IWrap, 0.2, {BackgroundColor3 = Color3.fromRGB(13, 13, 13)})
-end)
+reg(KeyInput, "placeholder", "PlaceholderText")
+bind(KeyInput, "TextColor3", "text")
+bind(KeyInput, "PlaceholderColor3", "sub")
+KeyInput.Focused:Connect(function() tw(IStroke, 0.15, { Thickness = 1.6, Transparency = 0 }) end)
+KeyInput.FocusLost:Connect(function() tw(IStroke, 0.15, { Thickness = 1, Transparency = 0.1 }) end)
 
-local Status = new("TextLabel", {
-	Size = UDim2.new(1, -28, 0, 12), Position = UDim2.new(0, 14, 0, 114),
-	BackgroundTransparency = 1, Text = "", TextColor3 = Color3.fromRGB(255, 80, 80),
-	Font = Enum.Font.Gotham, TextSize = 9, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12,
-}, RP)
+-- ปุ่มแบบ ไอคอน + ข้อความ จัดกึ่งกลาง
+local function makeBtn(x, y, w, h, iconName, bgKey, fgKey)
+	local b = new("TextButton", {
+		Size = UDim2.fromOffset(w, h), Position = UDim2.fromOffset(x, y), Text = "",
+		AutoButtonColor = false, BorderSizePixel = 0,
+	}, Card)
+	round(b, UDim.new(0, 9))
+	bind(b, "BackgroundColor3", bgKey)
+	local row = new("Frame", {
+		BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, h),
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+	}, b)
+	new("UIListLayout", {
+		FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 7), SortOrder = Enum.SortOrder.LayoutOrder,
+	}, row)
+	local ic = icon(row, iconName, 14, nil, fgKey)
+	ic.LayoutOrder = 1
+	local lb = new("TextLabel", {
+		BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, h),
+		Font = Enum.Font.GothamBold, TextSize = 12, LayoutOrder = 2,
+	}, row)
+	bind(lb, "TextColor3", fgKey)
+	pressFx(b)
+	hoverBg(b, 0.14, 0)
+	return b, lb, ic
+end
 
--- ปุ่มยืนยัน + แสงวิ่งผ่าน
-local ConfirmBtn = new("TextButton", {
-	Size = UDim2.new(1, -28, 0, 32), Position = UDim2.new(0, 14, 0, 128),
-	BackgroundColor3 = Color3.fromRGB(228, 228, 228), BorderSizePixel = 0, AutoButtonColor = false,
-	TextColor3 = Color3.new(0, 0, 0), Font = Enum.Font.GothamBold, TextSize = 12,
-	ZIndex = 12, ClipsDescendants = true,
-}, RP)
-corner(ConfirmBtn, 8)
-local CSh = new("Frame", {
-	Size = UDim2.new(0, 44, 2, 0), Position = UDim2.new(0, -70, -0.5, 0), Rotation = 14,
-	BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 13,
-}, ConfirmBtn)
+local SubmitBtn, SubmitLabel = makeBtn(18, 130, 131, 34, "zap", "accent", "accentText")
+local GetKeyBtn, GetKeyLabel = makeBtn(157, 130, 131, 34, "key", "panel", "text")
+bind(stroke(GetKeyBtn, WHITE, 1, 0.1), "Color", "line")
+reg(GetKeyLabel, "btn_getkey")
+
+-- แถบโหลด + ข้อความสถานะใต้ปุ่ม
+local BarTrack = new("Frame", { Size = UDim2.fromOffset(270, 3), Position = UDim2.fromOffset(18, 176), BorderSizePixel = 0, ClipsDescendants = true }, Card)
+round(BarTrack)
+bind(BarTrack, "BackgroundColor3", "input")
+local BarSeg = new("Frame", { Size = UDim2.new(0, 90, 1, 0), Position = UDim2.fromOffset(-90, 0), BorderSizePixel = 0, Visible = false }, BarTrack)
+round(BarSeg)
+bind(BarSeg, "BackgroundColor3", "accent")
+local HintLbl = txt(Card, { size = UDim2.fromOffset(270, 14), pos = UDim2.fromOffset(18, 186), text = "", ts = 10, col = "sub" })
+
+-- Welcome Back
+local Sep = new("Frame", { Size = UDim2.fromOffset(270, 1), Position = UDim2.fromOffset(18, 222), BorderSizePixel = 0, BackgroundTransparency = 0.5 }, Card)
+bind(Sep, "BackgroundColor3", "line")
+local Avatar = new("ImageLabel", {
+	Size = UDim2.fromOffset(32, 32), Position = UDim2.fromOffset(18, 234), BorderSizePixel = 0, Image = "",
+}, Card)
+round(Avatar)
+bind(Avatar, "BackgroundColor3", "input")
+txt(Card, { size = UDim2.fromOffset(200, 13), pos = UDim2.fromOffset(58, 234), key = "welcome", ts = 10, col = "sub" })
+txt(Card, { size = UDim2.fromOffset(200, 16), pos = UDim2.fromOffset(58, 248), text = player.DisplayName,
+	font = Enum.Font.GothamBold, ts = 13, col = "text" })
+
+-- เส้นแบ่ง
+local Div = new("Frame", { Size = UDim2.fromOffset(1, H - 32), Position = UDim2.fromOffset(304, 16), BorderSizePixel = 0, BackgroundTransparency = 0.5 }, Card)
+bind(Div, "BackgroundColor3", "line")
+
+-- ── ขวา ──
+txt(Card, { size = UDim2.fromOffset(70, 12), pos = UDim2.fromOffset(320, 16), key = "detected", ts = 10, col = "sub" })
+
+-- ปุ่มธงชาติ
+local function flagBtn(x, code)
+	local b = new("TextButton", {
+		Size = UDim2.fromOffset(20, 20), Position = UDim2.fromOffset(x, 11), Text = "",
+		AutoButtonColor = false, BackgroundTransparency = 1,
+	}, Card)
+	local face
+	if ICON["flag_" .. code] then
+		face = new("ImageLabel", {
+			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = ICON["flag_" .. code], ScaleType = Enum.ScaleType.Fit,
+		}, b)
+	else
+		face = new("TextLabel", {
+			Size = UDim2.fromScale(1, 1), Text = string.upper(code), Font = Enum.Font.GothamBold, TextSize = 9,
+		}, b)
+		round(face)
+		bind(face, "BackgroundColor3", "panel")
+		bind(face, "TextColor3", "text")
+	end
+	local ring = new("Frame", { Size = UDim2.new(1, 6, 1, 6), Position = UDim2.fromOffset(-3, -3), BackgroundTransparency = 1 }, b)
+	round(ring)
+	local rs = stroke(ring, WHITE, 1.5, 1)
+	bind(rs, "Color", "text")
+	pressFx(b)
+	return b, face, rs
+end
+local FlagTH, FaceTH, RingTH = flagBtn(394, "th")
+local FlagEN, FaceEN, RingEN = flagBtn(418, "en")
+local function setLangVisual()
+	for code, parts in pairs({ th = { FaceTH, RingTH }, en = { FaceEN, RingEN } }) do
+		local face, ring = parts[1], parts[2]
+		local active = (code == LANG)
+		local prop = face:IsA("ImageLabel") and "ImageTransparency" or "TextTransparency"
+		tw(face, 0.25, { [prop] = active and 0 or 0.6 })
+		tw(ring, 0.25, { Transparency = active and 0 or 1 })
+	end
+end
+
+-- ปุ่มธีม / ปิด
+local function iconBtn(x, name, colKey)
+	local b = new("TextButton", {
+		Size = UDim2.fromOffset(22, 22), Position = UDim2.fromOffset(x, 10), BackgroundTransparency = 1,
+		Text = "", AutoButtonColor = false,
+	}, Card)
+	local ic = icon(b, name, 14, UDim2.fromOffset(4, 4), colKey)
+	pressFx(b)
+	b.MouseEnter:Connect(function() tw(ic, 0.12, { [ic:IsA("ImageLabel") and "ImageTransparency" or "TextTransparency"] = 0.35 }) end)
+	b.MouseLeave:Connect(function() tw(ic, 0.12, { [ic:IsA("ImageLabel") and "ImageTransparency" or "TextTransparency"] = 0 }) end)
+	return b, ic
+end
+local ThemeBtn, ThemeIcon = iconBtn(W - 64, "moon", "text")
+local CloseBtn = iconBtn(W - 38, "x", "sub")
+
+local function panel(x, y, w, h)
+	local f = new("TextButton", { Size = UDim2.fromOffset(w, h), Position = UDim2.fromOffset(x, y), BorderSizePixel = 0, Text = "", AutoButtonColor = false }, Card)
+	round(f, UDim.new(0, 9))
+	bind(f, "BackgroundColor3", "panel")
+	bind(stroke(f, WHITE, 1, 0.3), "Color", "line")
+	hoverStroke(f)
+	return f
+end
+
+-- การ์ดเกม
+local GameCard = panel(320, 34, 182, 44)
+GameCard.Active = false
+local GameThumb = new("ImageLabel", {
+	Size = UDim2.fromOffset(32, 32), Position = UDim2.fromOffset(6, 6), BorderSizePixel = 0,
+	Image = string.format("rbxthumb://type=GameIcon&id=%d&w=150&h=150", game.GameId), ScaleType = Enum.ScaleType.Crop,
+}, GameCard)
+round(GameThumb, UDim.new(0, 6))
+bind(GameThumb, "BackgroundColor3", "input")
+local GameName = txt(GameCard, { size = UDim2.fromOffset(134, 15), pos = UDim2.fromOffset(44, 6), text = "",
+	font = Enum.Font.GothamBold, ts = 11, col = "text" })
+local GameSub = txt(GameCard, { size = UDim2.fromOffset(134, 14), pos = UDim2.fromOffset(44, 23), text = "", ts = 10 })
+
+-- Executor / Status
+txt(Card, { size = UDim2.fromOffset(80, 14), pos = UDim2.fromOffset(320, 86), key = "executor", ts = 10, col = "sub" })
+local ExecVal = txt(Card, { size = UDim2.fromOffset(100, 14), pos = UDim2.fromOffset(402, 86), text = "Unknown",
+	font = Enum.Font.GothamMedium, ts = 10, align = Enum.TextXAlignment.Right, col = "text" })
+txt(Card, { size = UDim2.fromOffset(80, 14), pos = UDim2.fromOffset(320, 102), key = "status", ts = 10, col = "sub" })
+local StatusVal = txt(Card, { size = UDim2.fromOffset(100, 14), pos = UDim2.fromOffset(402, 102), text = "",
+	font = Enum.Font.GothamMedium, ts = 10, align = Enum.TextXAlignment.Right })
+
+-- การ์ด Discord (กดแล้วคัดลอกลิงก์) + จำนวนคนออนไลน์
+local DiscordCard = panel(320, 124, 182, 60)
+local DiscBox = new("Frame", { Size = UDim2.fromOffset(24, 24), Position = UDim2.fromOffset(8, 7), BorderSizePixel = 0 }, DiscordCard)
+round(DiscBox, UDim.new(0, 6))
+bind(DiscBox, "BackgroundColor3", "input")
+icon(DiscBox, "chat", 14, UDim2.fromOffset(5, 5), "text")
+local DiscName = txt(DiscordCard, { size = UDim2.fromOffset(136, 13), pos = UDim2.fromOffset(38, 7), text = "Discord",
+	font = Enum.Font.GothamBold, ts = 11, col = "text" })
+txt(DiscordCard, { size = UDim2.fromOffset(136, 11), pos = UDim2.fromOffset(38, 21),
+	text = (CONFIG.DISCORD_URL:gsub("^https?://", "")), ts = 9, col = "sub" })
+local OnlineLbl = txt(DiscordCard, { size = UDim2.fromOffset(82, 14), pos = UDim2.fromOffset(10, 40),
+	text = "", ts = 9, rich = true, col = "sub" })
+local OfflineLbl = txt(DiscordCard, { size = UDim2.fromOffset(84, 14), pos = UDim2.fromOffset(94, 40),
+	text = "", ts = 9, rich = true, col = "sub" })
+OnlineLbl.TextTruncate = Enum.TextTruncate.None
+OfflineLbl.TextTruncate = Enum.TextTruncate.None
+
+-- การ์ด Website
+local WebsiteCard = panel(320, 192, 182, 38)
+local WebBox = icon(WebsiteCard, "globe", 16, UDim2.fromOffset(10, 11), "text")
+txt(WebsiteCard, { size = UDim2.fromOffset(140, 13), pos = UDim2.fromOffset(36, 6), key = "website",
+	font = Enum.Font.GothamBold, ts = 11, col = "text" })
+txt(WebsiteCard, { size = UDim2.fromOffset(140, 11), pos = UDim2.fromOffset(36, 21),
+	text = (CONFIG.WEBSITE_URL:gsub("^https?://", ""):gsub("/$", "")), ts = 9, col = "sub" })
+pressFx(DiscordCard); pressFx(WebsiteCard)
+
+-- ── หน้าโหลดตอนเปิด: โลโก้เล็กๆ ก่อน → ขยายเป็นการ์ดใหญ่ + โลโก้หมุน → เผยหน้าตา ──
+local Overlay = new("CanvasGroup", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, ZIndex = 50, Active = true }, Card)
+round(Overlay, UDim.new(0, 16))
+bind(Overlay, "BackgroundColor3", "bg")
+local OLogo = new("ImageLabel", {
+	Size = UDim2.fromOffset(40, 40), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+	BackgroundTransparency = 1, Image = CONFIG.LOGO_ID, ScaleType = Enum.ScaleType.Fit, ZIndex = 51,
+}, Overlay)
+local OLogoScale = new("UIScale", {}, OLogo)
+local Spin = new("Frame", {
+	Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 34),
+	BackgroundTransparency = 1, ZIndex = 51,
+}, Overlay)
+round(Spin)
+local SpinStroke = stroke(Spin, WHITE, 2.5, 1) -- เริ่มโปร่งใส แล้วค่อยโผล่ตอนการ์ดขยาย
+bind(SpinStroke, "Color", "text")
 new("UIGradient", {
 	Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0.35), NumberSequenceKeypoint.new(1, 1),
+		NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.3, 0),
+		NumberSequenceKeypoint.new(0.31, 1), NumberSequenceKeypoint.new(1, 1),
 	}),
-}, CSh)
-task.spawn(function()
-	while ConfirmBtn.Parent do
-		CSh.Position = UDim2.new(0, -70, -0.5, 0)
-		tw(CSh, 0.9, {Position = UDim2.new(1, 30, -0.5, 0)})
-		task.wait(3.4)
+}, SpinStroke)
+
+applyTheme(1)
+
+-- ════════ แจ้งเตือนมุมขวาล่าง (ลอยขึ้น + จาง + แถบเวลา) ════════
+local TOAST_W, TOAST_H = 214, 48
+local TOAST_X, TOAST_Y = W / 2 + 8, H / 2 + 6
+local TOAST_LIFE = 2.8
+local toasts = {}
+local function layoutToasts()
+	for i, t in ipairs(toasts) do
+		tw(t, 0.25, { Position = UDim2.fromOffset(TOAST_X, TOAST_Y - (i - 1) * (TOAST_H + 6)) }, Enum.EasingStyle.Quint)
 	end
-end)
-ConfirmBtn.MouseEnter:Connect(function() tw(ConfirmBtn, 0.15, {BackgroundColor3 = WHITE}) end)
-ConfirmBtn.MouseLeave:Connect(function() tw(ConfirmBtn, 0.15, {BackgroundColor3 = Color3.fromRGB(228, 228, 228)}) end)
-ConfirmBtn.MouseButton1Down:Connect(function() tw(ConfirmBtn, 0.08, {BackgroundColor3 = Color3.fromRGB(185, 185, 185)}) end)
-
--- success overlay
-local SOv = new("Frame", {
-	Size = UDim2.new(1, -28, 0, 32), Position = UDim2.new(0, 14, 0, 128),
-	BackgroundColor3 = Color3.fromRGB(65, 205, 125), BackgroundTransparency = 1,
-	BorderSizePixel = 0, ZIndex = 14, Visible = false,
-}, RP)
-corner(SOv, 8)
-local SLbl = new("TextLabel", {
-	Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, TextColor3 = Color3.new(0, 0, 0),
-	Font = Enum.Font.GothamBold, TextSize = 12, ZIndex = 15,
-}, SOv)
-local function playSuccessAnim()
-	SLbl.Text = T("granted"); SLbl.TextTransparency = 1
-	SOv.BackgroundTransparency = 1; SOv.Visible = true
-	tw(SOv, 0.25, {BackgroundTransparency = 0})
-	tw(SLbl, 0.3, {TextTransparency = 0})
 end
--- ════════ ปุ่มคัดลอก ════════
-local BTN_Y = 166
-local GREEN = Color3.fromRGB(65, 205, 125)
-local AMBER = Color3.fromRGB(235, 180, 40)
-local BLURPLE = Color3.fromRGB(110, 120, 255)
-
-local function makeCopyBtn(anchorX, posX, accent)
-	local b = new("TextButton", {
-		Size = UDim2.new(0.5, -18, 0, 30), AnchorPoint = Vector2.new(anchorX, 0),
-		Position = UDim2.new(posX, anchorX == 1 and -14 or 14, 0, BTN_Y),
-		BackgroundColor3 = Color3.fromRGB(15, 15, 15), BorderSizePixel = 0,
-		AutoButtonColor = false, Text = "", ZIndex = 12,
-	}, RP)
-	corner(b, 8)
-	local s = stroke(b, Color3.fromRGB(45, 45, 45))
-	local bar = new("Frame", {
-		Size = UDim2.fromOffset(3, 12), AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 8, 0.5, 0), BackgroundColor3 = accent,
-		BorderSizePixel = 0, ZIndex = 13,
-	}, b)
-	corner(bar, 2)
-	local lbl = new("TextLabel", {
-		Size = UDim2.new(1, -22, 1, 0), Position = UDim2.new(0, 18, 0, 0),
-		BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(190, 190, 190),
-		Font = Enum.Font.GothamMedium, TextSize = 10,
-		TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 13,
-	}, b)
-	b.MouseEnter:Connect(function()
-		tw(b, 0.12, {BackgroundColor3 = Color3.fromRGB(24, 24, 24)})
-		tw(s, 0.12, {Color = accent})
-		tw(lbl, 0.12, {TextColor3 = WHITE})
-		tw(bar, 0.15, {Size = UDim2.fromOffset(3, 18)})
-	end)
-	b.MouseLeave:Connect(function()
-		tw(b, 0.12, {BackgroundColor3 = Color3.fromRGB(15, 15, 15)})
-		tw(s, 0.12, {Color = Color3.fromRGB(45, 45, 45)})
-		tw(lbl, 0.12, {TextColor3 = Color3.fromRGB(190, 190, 190)})
-		tw(bar, 0.15, {Size = UDim2.fromOffset(3, 12)})
-	end)
-	b.MouseButton1Down:Connect(function() tw(b, 0.06, {BackgroundColor3 = Color3.fromRGB(34, 34, 34)}) end)
-	return b, lbl, s, bar
-end
-
-local GKBtn,   GKLbl,   GKStroke,   GKBar   = makeCopyBtn(0, 0, AMBER)
-local DiscBtn, DLbl,    DiscStroke, DiscBar = makeCopyBtn(1, 1, BLURPLE)
-
-local function wireCopy(btn, lbl, strokeObj, bar, accent, link, idleKey, urlKey)
-	local locked = false
-	btn.MouseButton1Click:Connect(function()
-		if locked then return end
-		locked = true
-		local ok = pcall(function() setclipboard(link) end)
-		lbl.Text = ok and T("copied") or T(urlKey)
-		if ok then
-			tw(bar, 0.15, {BackgroundColor3 = GREEN})
-			tw(strokeObj, 0.15, {Color = GREEN})
-			tw(btn, 0.15, {BackgroundColor3 = Color3.fromRGB(14, 28, 20)})
+local GLYPH = { ok = "✓", err = "✕", warn = "!", info = "i" }
+local function toast(kind, title, msg)
+	local Th = THEMES[themeIndex]
+	local f = new("CanvasGroup", {
+		Size = UDim2.fromOffset(TOAST_W, TOAST_H), AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromOffset(TOAST_X, TOAST_Y + 22), BackgroundColor3 = Th.accent,
+		BorderSizePixel = 0, ZIndex = 60, GroupTransparency = 1,
+	}, Stage)
+	round(f, UDim.new(0, 10))
+	local badge = new("Frame", {
+		Size = UDim2.fromOffset(24, 24), Position = UDim2.fromOffset(9, 12), BackgroundColor3 = Th.accentText,
+		BorderSizePixel = 0, ZIndex = 61,
+	}, f)
+	round(badge)
+	new("TextLabel", {
+		Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = GLYPH[kind] or GLYPH.info, TextSize = 13,
+		Font = Enum.Font.GothamBold, TextColor3 = Th.accent, ZIndex = 62,
+	}, badge)
+	new("TextLabel", {
+		Size = UDim2.new(1, -52, 0, 16), Position = UDim2.fromOffset(42, 8), BackgroundTransparency = 1,
+		Text = title, Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = Th.accentText,
+		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 61,
+	}, f)
+	new("TextLabel", {
+		Size = UDim2.new(1, -52, 0, 14), Position = UDim2.fromOffset(42, 25), BackgroundTransparency = 1,
+		Text = msg, Font = Enum.Font.Gotham, TextSize = 10, TextColor3 = Th.accentText, TextTransparency = 0.25,
+		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 61,
+	}, f)
+	local life = new("Frame", {
+		Size = UDim2.new(1, 0, 0, 2), Position = UDim2.new(0, 0, 1, -2), BackgroundColor3 = Th.accentText,
+		BackgroundTransparency = 0.6, BorderSizePixel = 0, ZIndex = 61,
+	}, f)
+	table.insert(toasts, 1, f)
+	if #toasts > 3 then
+		local old = table.remove(toasts)
+		old:Destroy()
+	end
+	layoutToasts()
+	tw(f, 0.25, { GroupTransparency = 0 })
+	tw(life, TOAST_LIFE, { Size = UDim2.new(0, 0, 0, 2) }, Enum.EasingStyle.Linear)
+	task.delay(TOAST_LIFE, function()
+		local idx = table.find(toasts, f)
+		if idx then table.remove(toasts, idx) end
+		layoutToasts()
+		if f.Parent then
+			tw(f, 0.25, { GroupTransparency = 1, Position = UDim2.fromOffset(TOAST_X + 30, f.Position.Y.Offset) })
+			task.delay(0.3, function() f:Destroy() end)
 		end
-		task.wait(2)
-		lbl.Text = T(idleKey)
-		tw(bar, 0.25, {BackgroundColor3 = accent})
-		tw(strokeObj, 0.25, {Color = Color3.fromRGB(45, 45, 45)})
-		tw(btn, 0.25, {BackgroundColor3 = Color3.fromRGB(15, 15, 15)})
-		locked = false
 	end)
 end
-wireCopy(GKBtn,   GKLbl, GKStroke,   GKBar,   AMBER,   KEYPAGE,   "getkey",  "copy_url")
-wireCopy(DiscBtn, DLbl,  DiscStroke, DiscBar, BLURPLE, DISC_LINK, "discord", "disc_url")
 
--- ════════ ปุ่มปิด ════════
-CloseBtn.MouseEnter:Connect(function()
-	tw(CloseStroke, 0.15, {Color = Color3.fromRGB(255, 90, 90)})
-	for _, b in ipairs(xBars) do tw(b, 0.15, {BackgroundColor3 = Color3.fromRGB(255, 90, 90)}) end
-end)
-CloseBtn.MouseLeave:Connect(function()
-	tw(CloseStroke, 0.15, {Color = Color3.fromRGB(50, 50, 50)})
-	for _, b in ipairs(xBars) do tw(b, 0.15, {BackgroundColor3 = Color3.fromRGB(150, 150, 150)}) end
-end)
-CloseBtn.MouseButton1Click:Connect(function()
-	introDone = false
-	tw(Scale, 0.35, {Scale = baseScale * 0.88}, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-	TweenService:Create(Card, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
-		Position = UDim2.new(0.5, 0, 0.38, 0), BackgroundTransparency = 1}):Play()
-	tw(Backdrop, 0.35, {BackgroundTransparency = 1})
-	task.wait(0.5); ScreenGui:Destroy()
-end)
+-- ════════ ข้อมูลเกม / executor / รูปโปรไฟล์ ════════
+STR.th.hint_bad = "คีย์ไม่ถูกต้อง ตรวจสอบแล้วลองใหม่"
+STR.en.hint_bad = "Invalid key. Check it and try again."
 
--- ════════ LANG ════════
-local function applyLang()
-	KTitle.Text = T("key_title"); KSub.Text = T("key_sub")
-	KeyInput.PlaceholderText = T("placeholder")
-	ConfirmBtn.Text = T("confirm")
-	GKLbl.Text = T("getkey"); DLbl.Text = T("discord")
-	LangBtn.Text = (currentLang == "EN") and "TH" or "EN"
+local gameNameText, gameNameFailed = nil, false
+do -- ใช้ชื่อแมพจาก game.Name ทันที ไม่ต้องรอ GetProductInfo
+	local n = game.Name
+	if type(n) == "string" and n ~= "" and n ~= "Game" then gameNameText = n end
 end
-applyLang()
+local gameKey = "game_unsupported"
+local statusKey, submitKey, hintKey = "st_required", "btn_submit", "hint_ready"
+local discOnline, discTotal = nil, nil
 
-LangBtn.MouseEnter:Connect(function()
-	tw(LangStroke, 0.15, {Color = Color3.fromRGB(180, 180, 180)})
-	tw(LangBtn, 0.15, {TextColor3 = WHITE})
+local function fmt(n)
+	local r = tostring(math.floor(n)):reverse():gsub("(%d%d%d)", "%1,")
+	r = r:reverse():gsub("^,", "")
+	return r
+end
+
+refreshDynamic = function()
+	local Th = THEMES[themeIndex]
+	local green = themeIndex == 1 and "#3DDC84" or "#1E9E4A"
+	local offC = themeIndex == 1 and "#7A7A7A" or "#A0A0A0"
+	OnlineLbl.Text = string.format('<font color="%s">● <b>%s</b> %s</font>', green, discOnline and fmt(discOnline) or "—", T("online"))
+	OfflineLbl.Text = string.format('<font color="%s">●</font> <b>%s</b> %s', offC,
+		(discOnline and discTotal) and fmt(math.max(0, discTotal - discOnline)) or "—", T("offline"))
+	StatusVal.Text = T(statusKey)
+	StatusVal.TextColor3 = (statusKey == "st_required") and Th.sub or Th.text
+	GameSub.Text = T(gameKey)
+	GameSub.TextColor3 = (gameKey == "game_supported") and Th.text or Th.sub
+	GameName.Text = gameNameText or (gameNameFailed and T("game_unknown")) or T("game_loading")
+	SubmitLabel.Text = T(submitKey)
+	HintLbl.Text = T(hintKey)
+	HintLbl.TextColor3 = (hintKey == "hint_bad") and Color3.fromRGB(235, 80, 80) or Th.sub
+	for _, e in ipairs(localized) do e[1][e[3]] = T(e[2]) end
+end
+refreshDynamic()
+
+do
+	local ok, name = pcall(function() return identifyexecutor() end)
+	ExecVal.Text = (ok and name) and tostring(name) or "Unknown"
+end
+if SUPPORTED[game.PlaceId] then gameKey = "game_supported" end
+refreshDynamic()
+
+task.spawn(function()
+	local ok, info = pcall(function() return MarketplaceService:GetProductInfo(game.PlaceId) end)
+	if ok and info and info.Name then
+		gameNameText = info.Name
+	elseif not gameNameText then
+		gameNameFailed = true
+	end
+	refreshDynamic()
 end)
-LangBtn.MouseLeave:Connect(function()
-	tw(LangStroke, 0.15, {Color = Color3.fromRGB(50, 50, 50)})
-	tw(LangBtn, 0.15, {TextColor3 = Color3.fromRGB(150, 150, 150)})
-end)
-LangBtn.MouseButton1Click:Connect(function()
-	currentLang = (currentLang == "EN") and "TH" or "EN"
-	applyLang()
+task.spawn(function()
+	local ok, img = pcall(function()
+		return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+	end)
+	if ok and img then Avatar.Image = img end
 end)
 
--- ════════ LIGHTNING ════════
-local lightOn = true
-local function bolt()
-	local b = new("Frame", {
-		BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 4,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Size = UDim2.new(math.random(22, 100) / 1000, 0, math.random(1, 2) / 1000, 0),
-		Position = UDim2.fromScale(0.5 + (math.random() - 0.5) * 0.34, 0.5 + (math.random() - 0.5) * 0.34),
-		Rotation = math.random(0, 360),
-	}, LCanvas)
-	corner(b, 99)
-	TweenService:Create(b, TweenInfo.new(0.26, Enum.EasingStyle.Quad), {BackgroundTransparency = 1}):Play()
-	task.delay(0.31, function() b:Destroy() end)
+-- จำนวนคนในดิส (Discord invite API ไม่ต้องใช้ webhook/โทเค็น)
+local function fetchDiscord()
+	if not httpRequest then return end
+	local ok, res = pcall(httpRequest, {
+		Url = "https://discord.com/api/v10/invites/" .. CONFIG.DISCORD_CODE .. "?with_counts=true",
+		Method = "GET",
+	})
+	if not ok or type(res) ~= "table" or res.StatusCode ~= 200 then return end
+	local ok2, d = pcall(function() return HttpService:JSONDecode(res.Body) end)
+	if not ok2 or type(d) ~= "table" then return end
+	return d.guild and d.guild.name, d.approximate_presence_count, d.approximate_member_count
 end
 task.spawn(function()
-	while lightOn do
-		for _ = 1, math.random(1, 3) do bolt(); task.wait(0.03) end
-		task.wait(math.random(10, 24) / 10)
+	while Gui.Parent do
+		local name, online, total = fetchDiscord()
+		if online and total then
+			if name then DiscName.Text = name end
+			discOnline, discTotal = online, total
+			refreshDynamic()
+			task.wait(CONFIG.REFRESH_SEC)
+		else
+			task.wait(3) -- ยังไม่ติด ลองใหม่เร็ว ๆ
+		end
 	end
 end)
 
--- ════════ SHAKE ════════
-local function shake()
-	for _, x in ipairs({-8, 8, -5, 5, -2, 2, 0}) do
-		TweenService:Create(Card, TweenInfo.new(0.04), {Position = UDim2.new(0.5, x, 0.5, 0)}):Play()
-		task.wait(0.04)
-	end
-	Card.Position = UDim2.fromScale(0.5, 0.5)
-end
+-- ════════ ตรวจคีย์ ════════
+local ERR_MAP = { hwid_mismatch = "device", invalid_key = "key", expired = "expired", missing_fields = "key" }
+local MSG = {
+	key     = { "e_key_t", "e_key_m" },
+	device  = { "e_dev_t", "e_dev_m" },
+	expired = { "e_exp_t", "e_exp_m" },
+	server  = { "e_srv_t", "e_srv_m" },
+	nohttp  = { "e_http_t", "e_http_m" },
+}
 
--- ════════ API ════════
-local function check(k)
-	local ok, res = pcall(function()
-		return game:HttpGet(API .. "/api/key/check?key=" .. HttpService:UrlEncode(k) .. "&hwid=" .. HttpService:UrlEncode(HWID))
+local function checkKey(k)
+	if not httpRequest then return false, "nohttp" end
+
+	local done, ok, res = false, false, nil
+	task.spawn(function()
+		ok, res = pcall(httpRequest, {
+			Url = CONFIG.API .. "/api/validate",
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json" },
+			Body = HttpService:JSONEncode({ key = k, hwid = HWID }),
+		})
+		done = true
 	end)
-	if not ok then return false, "server" end
-	local ok2, d = pcall(function() return HttpService:JSONDecode(res) end)
-	if not ok2 or type(d) ~= "table" then return false, "server" end
-	if d.ok then return true end
-	return false, d.error or "key"
+
+	local t0 = os.clock()
+	while not done and os.clock() - t0 < 10 do task.wait(0.1) end
+	if not done then return false, "server" end
+	if not ok or type(res) ~= "table" then return false, "server" end
+
+	local code = res.StatusCode or 0
+	if code == 0 or code == 429 or code >= 500 then return false, "server" end
+
+	local ok2, d = pcall(function() return HttpService:JSONDecode(res.Body) end)
+	local data = (ok2 and type(d) == "table") and d or nil
+
+	if code == 200 then
+		-- 200 แต่ body บอกว่าไม่ผ่าน ก็ถือว่าคีย์ผิด
+		if data and (data.error or data.valid == false or data.success == false or data.ok == false) then
+			return false, ERR_MAP[data.error] or "key"
+		end
+		return true
+	end
+	-- 4xx อื่น ๆ ทั้งหมด = คีย์ไม่ถูกต้อง (หรือ error ที่แมปไว้)
+	return false, (data and ERR_MAP[data.error]) or "key"
 end
 
--- ════════ CONFIRM ════════
+local function runScript()
+	local src
+	local okG, body = pcall(function() return game:HttpGet(CONFIG.SCRIPT_URL) end)
+	if okG and type(body) == "string" and #body > 0 then
+		src = body
+	elseif httpRequest then
+		local okQ, res = pcall(httpRequest, { Url = CONFIG.SCRIPT_URL, Method = "GET" })
+		if okQ and type(res) == "table" and res.StatusCode == 200 then src = res.Body end
+	end
+	if not src then warn("NEXORA: โหลดสคริปต์หลักไม่ได้ (เช็ก SCRIPT_URL)", CONFIG.SCRIPT_URL) return end
+	local fn, cerr = loadstring(src)
+	if not fn then warn("NEXORA compile:", cerr) return end
+	local okR, errR = pcall(fn)
+	if not okR then warn("NEXORA run:", errR) end
+end
+
+-- ════════ แอนิเมชันเปิด/ย่อ/ปิด ════════
+-- ย่อเป็นปุ่มโลโก้ลอย (ลากได้ กดเพื่อเปิดกลับ)
+local Mini = new("Frame", {
+	Size = UDim2.fromOffset(44, 44), Position = UDim2.fromOffset(16, 64), BorderSizePixel = 0, Visible = false,
+	AnchorPoint = Vector2.new(0, 0),
+}, Gui)
+round(Mini, UDim.new(0, 12))
+bind(Mini, "BackgroundColor3", "panel")
+bind(stroke(Mini, WHITE, 1.2, 0.1), "Color", "line")
+local MiniScale = new("UIScale", { Scale = 0 }, Mini)
+new("ImageLabel", {
+	Size = UDim2.fromOffset(28, 28), Position = UDim2.fromOffset(8, 8), BackgroundTransparency = 1,
+	Image = CONFIG.LOGO_ID, ScaleType = Enum.ScaleType.Fit,
+}, Mini)
+
+local function minimize()
+	if not isOpen then return end
+	isOpen = false
+	tw(Card, 0.28, { GroupTransparency = 1 })
+	tw(StageScale, 0.3, { Scale = baseScale * 0.55 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	task.delay(0.32, function() if not isOpen then Stage.Visible = false end end)
+	Mini.Visible = true
+	MiniScale.Scale = 0
+	tw(MiniScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
+end
+local function restore()
+	if isOpen then return end
+	isOpen = true
+	Stage.Visible = true
+	StageScale.Scale = baseScale * 0.8
+	Card.GroupTransparency = 1
+	tw(Card, 0.3, { GroupTransparency = 0 })
+	tw(StageScale, 0.45, { Scale = baseScale }, Enum.EasingStyle.Back)
+	tw(MiniScale, 0.2, { Scale = 0 })
+	task.delay(0.22, function() if isOpen then Mini.Visible = false end end)
+end
+
+do
+	local dragging, moved, startInput, startPos = false, false, nil, nil
+	Mini.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging, moved = true, false
+			startInput, startPos = input.Position, Mini.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then
+					dragging = false
+					if not moved then restore() end
+				end
+			end)
+		end
+	end)
+	table.insert(conns, UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local d = input.Position - startInput
+			if d.Magnitude > 6 then moved = true end
+			if moved then
+				Mini.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			end
+		end
+	end))
+end
+
+-- ปิดจริง (หลังคีย์ผ่าน): ขยายนิดแล้วจางหาย
+local function destroyUI()
+	tw(Card, 0.35, { GroupTransparency = 1 })
+	tw(StageScale, 0.35, { Scale = baseScale * 1.08 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+	task.wait(0.4)
+	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+	Gui:Destroy()
+end
+
+-- ════════ ตรวจคีย์ + แอนิเมชันสถานะ ════════
+local barTween
+local function startBar()
+	BarSeg.Visible = true
+	BarSeg.Size = UDim2.new(0, 90, 1, 0)
+	BarSeg.Position = UDim2.fromOffset(-90, 0)
+	barTween = TweenService:Create(BarSeg,
+		TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1), { Position = UDim2.fromOffset(270, 0) })
+	barTween:Play()
+end
+local function stopBar(full)
+	if barTween then barTween:Cancel() barTween = nil end
+	if full then
+		BarSeg.Position = UDim2.fromOffset(0, 0)
+		BarSeg.Size = UDim2.new(0, 0, 1, 0)
+		tw(BarSeg, 0.35, { Size = UDim2.new(1, 0, 1, 0) }, Enum.EasingStyle.Quint)
+	else
+		BarSeg.Visible = false
+	end
+end
+
+local function shake(o)
+	local base = o.Position
+	for _, dx in ipairs({ 7, -7, 5, -5, 2, 0 }) do
+		tw(o, 0.04, { Position = UDim2.new(base.X.Scale, base.X.Offset + dx, base.Y.Scale, base.Y.Offset) })
+		task.wait(0.045)
+	end
+end
+
 local busy = false
-local function confirm()
+local function submit()
 	if busy then return end
 	local k = (KeyInput.Text:gsub("%s+", ""))
 	if k == "" then
-		Status.TextColor3 = Color3.fromRGB(255, 180, 0)
-		Status.Text = T("empty"); shake(); return
+		toast("warn", T("t_empty"), T("m_empty"))
+		task.spawn(shake, IWrap)
+		return
 	end
 	busy = true
-	Status.TextColor3 = Color3.fromRGB(170, 170, 170); Status.Text = T("checking")
-	local valid, why = check(k)
+	submitKey, statusKey, hintKey = "btn_checking", "st_checking", "hint_checking"
+	refreshDynamic()
+	startBar()
+
+	local valid, why = checkKey(k)
 	if valid then
-		ConfirmBtn.Visible = false; Status.Text = ""; playSuccessAnim()
-		tw(CardStroke, 0.3, {Color = GREEN})
-		for i = 1, 10 do task.delay(i * 0.05, bolt) end
-		lightOn = false; task.wait(1.6)
-		introDone = false
-		tw(Scale, 0.45, {Scale = baseScale * 0.88}, Enum.EasingStyle.Back, Enum.EasingDirection.In)
-		TweenService:Create(Card, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
-			Position = UDim2.new(0.5, 0, 0.38, 0), BackgroundTransparency = 1}):Play()
-		tw(Backdrop, 0.4, {BackgroundTransparency = 1})
-		task.wait(0.6); ScreenGui:Destroy()
-		local okR, errR = pcall(function()
-			loadstring(game:HttpGet("https://raw.githubusercontent.com/aten131012-dot/nexora/refs/heads/main/NEXORAHUB.txt"))()
-		end)
-		if not okR then warn("NEXORA:", errR) end
+		stopBar(true)
+		submitKey, statusKey, hintKey = "btn_verified", "st_verified", "hint_ok"
+		refreshDynamic()
+		toast("ok", T("t_ok"), T("m_ok"))
+		task.wait(0.9)
+		destroyUI()
+		task.spawn(runScript)
 	else
-		local msg = T("wrong")
-		if why == "server" then msg = T("server_err") elseif why == "device" then msg = T("device_err") end
-		Status.TextColor3 = Color3.fromRGB(255, 70, 70); Status.Text = msg
-		tw(CardStroke, 0.15, {Color = Color3.fromRGB(255, 70, 70)})
-		shake()
-		for i = 1, 5 do task.delay(i * 0.05, bolt) end
-		task.wait(0.8)
-		tw(CardStroke, 0.4, {Color = WHITE})
+		stopBar(false)
+		submitKey, statusKey = "btn_submit", "st_required"
+		hintKey = (why == "key") and "hint_bad" or "hint_fail"
+		refreshDynamic()
+		local m = MSG[why] or MSG.key
+		toast("err", T(m[1]), T(m[2]))
+		task.spawn(shake, IWrap)
 		busy = false
 	end
 end
 
-ConfirmBtn.MouseButton1Click:Connect(confirm)
-KeyInput.FocusLost:Connect(function(enter) if enter then confirm() end end)
+-- ════════ ปุ่มต่างๆ ════════
+SubmitBtn.MouseButton1Click:Connect(submit)
+KeyInput.FocusLost:Connect(function(enter) if enter then submit() end end)
 
--- ════════ ENTRANCE ════════
-tw(Backdrop, 0.28, {BackgroundTransparency = 0.22})
-task.wait(0.04)
-tw(Scale, 0.5, {Scale = baseScale}, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-TweenService:Create(Card, TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-	Position = UDim2.fromScale(0.5, 0.5),
-	BackgroundTransparency = 0.06,
-}):Play()
-task.delay(0.55, function() introDone = true; fit() end)
+local function copyToast(url, titleKey)
+	if copy(url) then
+		toast("ok", T(titleKey), T("m_copied"))
+	else
+		toast("warn", T("t_copyfail"), T("m_copyfail"))
+	end
+end
+
+GetKeyBtn.MouseButton1Click:Connect(function() copyToast(CONFIG.KEY_URL, "t_keycopy") end)
+
+DiscordCard.MouseButton1Click:Connect(function()
+	if httpRequest then -- ลองสั่งแอป Discord ให้เปิดคำเชิญเอง (ไม่ได้ทุกเครื่อง)
+		task.spawn(function()
+			pcall(httpRequest, {
+				Url = "http://127.0.0.1:6463/rpc?v=1", Method = "POST",
+				Headers = { ["Content-Type"] = "application/json", ["Origin"] = "https://discord.com" },
+				Body = HttpService:JSONEncode({ cmd = "INVITE_BROWSER", args = { code = CONFIG.DISCORD_CODE }, nonce = HttpService:GenerateGUID(false) }),
+			})
+		end)
+	end
+	copyToast(CONFIG.DISCORD_URL, "t_disccopy")
+end)
+
+WebsiteCard.MouseButton1Click:Connect(function() copyToast(CONFIG.WEBSITE_URL, "t_webcopy") end)
+
+-- ธีม: tween สีทั้งหมด + ไอคอนหมุนสลับ
+local themeBusy = false
+ThemeBtn.MouseButton1Click:Connect(function()
+	if themeBusy then return end
+	themeBusy = true
+	local nextIndex = themeIndex % #THEMES + 1
+	tw(ThemeIcon, 0.15, { Rotation = 90 })
+	applyTheme(nextIndex, true)
+	task.wait(0.15)
+	setIcon(ThemeIcon, nextIndex == 1 and "moon" or "sun")
+	ThemeIcon.Rotation = -90
+	tw(ThemeIcon, 0.2, { Rotation = 0 }, Enum.EasingStyle.Back)
+	toast("info", T("t_theme") .. THEMES[themeIndex].name, T("m_theme"))
+	task.wait(0.3)
+	themeBusy = false
+end)
+
+-- ภาษา: ข้อความจางออก -> เปลี่ยน -> จางเข้า
+local fadeLabels = {}
+for _, e in ipairs(localized) do
+	if e[3] == "Text" then table.insert(fadeLabels, e[1]) end
+end
+for _, l in ipairs({ StatusVal, GameSub, GameName, SubmitLabel, HintLbl, OnlineLbl, OfflineLbl }) do
+	table.insert(fadeLabels, l)
+end
+
+local langBusy = false
+local function setLang(code)
+	if code == LANG or langBusy then return end
+	langBusy = true
+	LANG = code
+	pcall(function()
+		if writefile then
+			if makefolder and not (isfolder and isfolder(FOLDER)) then makefolder(FOLDER) end
+			writefile(LANG_FILE, code)
+		end
+	end)
+	setLangVisual()
+	for _, l in ipairs(fadeLabels) do tw(l, 0.12, { TextTransparency = 1 }) end
+	task.wait(0.14)
+	refreshDynamic()
+	for _, l in ipairs(fadeLabels) do tw(l, 0.2, { TextTransparency = 0 }) end
+	toast("info", T("t_lang"), T("m_lang"))
+	task.wait(0.2)
+	langBusy = false
+end
+FlagTH.MouseButton1Click:Connect(function() setLang("th") end)
+FlagEN.MouseButton1Click:Connect(function() setLang("en") end)
+setLangVisual()
+
+CloseBtn.MouseButton1Click:Connect(minimize)
+
+-- ════════ INTRO: โลโก้เล็กๆ → ขยายเป็นการ์ดใหญ่ + โลโก้หมุน → เผยหน้าตา ════════
+TweenService:Create(OLogoScale, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.1 }):Play()
+TweenService:Create(Spin, TweenInfo.new(0.9, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), { Rotation = 360 }):Play()
+tw(Card, 0.3, { GroupTransparency = 0 })
+tw(StageScale, 0.45, { Scale = baseScale }, Enum.EasingStyle.Back)
+task.delay(0.9, function() -- ขยายเป็นการ์ดใหญ่ พร้อมโผล่วงหมุน
+	tw(Card, 0.55, { Size = UDim2.fromOffset(W, H) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
+	tw(OLogo, 0.55, { Position = UDim2.new(0.5, 0, 0.5, -18) }, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut)
+	task.delay(0.35, function() tw(SpinStroke, 0.3, { Transparency = 0 }) end)
+end)
+task.delay(2.7, function() -- เผยหน้าตาจริง
+	tw(OLogoScale, 0.4, { Scale = 1.5 })
+	tw(Overlay, 0.4, { GroupTransparency = 1 })
+	task.delay(0.45, function() if Overlay.Parent then Overlay.Visible = false end end)
+end)
