@@ -27,6 +27,8 @@ local Scripts = {
     [4924922222] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/brookhaven.lua",
     [131481383443764] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/lineage.lua",
     [102487631719433] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/MM2.lua",
+    [129481103505596] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/Native_Southerner.lua",
+    [93978595733734] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/Violence_District.lua",
 
 }
 
