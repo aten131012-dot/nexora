@@ -30,6 +30,7 @@ local Scripts = {
     [129481103505596] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/Native_Southerner.lua",
     [93978595733734] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/Violence_District.lua",
     [94073499984480] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/saimai_town.lua",
+    [111543903102439] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/1_Stone_Skipping.lua",
 
 }
 
