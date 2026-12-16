@@ -33,6 +33,7 @@ local Scripts = {
     [111543903102439] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/1_Stone_Skipping.lua",
     [9872472334] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/Evade.lua",
     [10449761463] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/TSB.lua",
+    [92700843475315] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/River_Hunter.lua",
 
 }
 
