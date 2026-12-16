@@ -31,6 +31,8 @@ local Scripts = {
     [93978595733734] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/Violence_District.lua",
     [94073499984480] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/saimai_town.lua",
     [111543903102439] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/1_Stone_Skipping.lua",
+    [9872472334] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/Evade.lua",
+    [10449761463] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/TSB.lua",
 
 }
 
