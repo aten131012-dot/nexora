@@ -35,6 +35,7 @@ local Scripts = {
     [10449761463] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/TSB.lua",
     [92700843475315] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/River_Hunter.lua",
     [18687417158] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/forsaken.lua",
+    [155615604] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/Prison_Life.lua",
 
 }
 
