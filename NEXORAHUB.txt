@@ -15,6 +15,7 @@ local SFX = {
 -- เพิ่มแมพใหม่ตรงนี้: [PlaceId] = "ลิงก์สคริปต์"
 local Scripts = {
     [142823291] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/MM2.lua",
+    [80469437126309] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/MM2.lua",
     [79546208627805] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/99night.lua",
     [126509999114328] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/99night.lua",
     [116921506811323] = "https://raw.githubusercontent.com/aten131012-dot/OBFNEXORA/refs/heads/main/8BallDuels.lua",
