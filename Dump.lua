@@ -3416,18 +3416,13 @@ local function buildMain()
 		local setSec = tab:Section("Dump Settings", true, 1)
 		local rootSec = tab:Section("Dump Roots", true, 1)
 		local runSec = tab:Section("Dump", true, 2)
-		local pathSec = tab:Section("Dump One Folder", true, 2)
-		local mapSec = tab:Section("Map", true, 2)
-
-		local ROOTS = {"Workspace", "ReplicatedStorage", "ReplicatedStorage.Job", "ReplicatedFirst", "StarterGui", "StarterPack", "StarterPlayer", "Lighting", "SoundService", "Teams", "Players", "TextChatService", "Chat", "Custom Folder"}
+		
+		local ROOTS = {"Workspace", "ReplicatedStorage", "ReplicatedFirst", "StarterGui", "StarterPack", "StarterPlayer", "Lighting", "SoundService", "Teams", "Players", "TextChatService", "Chat"}
 		local ROOT_DESC = {
-			["ReplicatedStorage.Job"] = "Only the Job folder inside ReplicatedStorage. Handy when you do not need the rest of ReplicatedStorage.",
 			Players = "All players and their characters. It is big, so keep it off unless you need it.",
-			["Custom Folder"] = "Uses the path typed in Folder Path (card Dump One Folder).",
 		}
-		local rootOn = {Workspace = true, ReplicatedStorage = true, ["ReplicatedStorage.Job"] = true, ReplicatedFirst = true, StarterGui = true, StarterPack = true, StarterPlayer = true}
+		local rootOn = {Workspace = true, ReplicatedStorage = true, ReplicatedFirst = true, StarterGui = true, StarterPack = true, StarterPlayer = true}
 		local mode = "Decompile Scripts"
-				local mapFormat = "Tree Text"
 
 		local setStatus = statusLine(runSec)
 		setStatus("Ready. Everything is saved in the NEXORA-DUMP folder of your executor workspace.")
@@ -3439,8 +3434,8 @@ local function buildMain()
 		kickToggle = setSec:Toggle({Name = "Anti-Kick", Description = "Blocks kicks sent by the game's scripts on your side. It cannot stop the server from removing you.", Default = false, NoSave = true, Callback = function(on)
 			if not setAntiKick(on) and on then kickToggle:Set(false) end
 		end})
-		setSec:Dropdown({Name = "Mode", Description = "Source Only: structure without script code. Decompile Scripts: structure plus decompiled sources. Full Save: the executor's saveinstance (.rbxl).", Options = {"Source Only", "Decompile Scripts", "Full Save"}, Default = mode, Callback = function(v) mode = v end})
-		rootSec:Label("Switch on the parts of the game you want. Dump Selected, Dump Scripts and Dump Remotes only read these.")
+		setSec:Dropdown({Name = "Mode", Description = "Source Only: structure without script code. Decompile Scripts: structure plus decompiled sources.", Options = {"Source Only", "Decompile Scripts"}, Default = mode, Callback = function(v) mode = v end})
+		rootSec:Label("Switch on the parts of the game you want.")
 		for _, r in ipairs(ROOTS) do
 			rootSec:Toggle({Name = r, Description = ROOT_DESC[r], Default = rootOn[r] == true, NoSave = true, Callback = function(on) rootOn[r] = on end})
 		end
@@ -3461,16 +3456,13 @@ local function buildMain()
 			end
 			return cur ~= game and cur or nil
 		end
-		local folderPath = "ReplicatedStorage.Job"
-
+		
 		local function activeRoots()
 			local picked = {}
 			for _, n in ipairs(ROOTS) do
 				if rootOn[n] then
 					local inst
-					if n == "Custom Folder" then
-						inst = resolvePath(folderPath)
-					elseif n:find(".", 1, true) then
+					if n:find(".", 1, true) then
 						inst = resolvePath(n)
 					else
 						local ok, svc = pcall(game.GetService, game, n)
@@ -3568,54 +3560,6 @@ local function buildMain()
 			return table.concat(buf, "\n"), count
 		end
 
-		local SSI_URLS = {
-			"https://codeberg.org/phoriah/UniversalSynSaveInstance/raw/branch/main/saveinstance.luau",
-			"https://raw.githubusercontent.com/rbxlx/UniversalSynSaveInstance/main/saveinstance.luau",
-			"https://raw.githubusercontent.com/luau/UniversalSynSaveInstance/main/saveinstance.luau",
-		}
-		local function fullSave()
-			ensureDir()
-			local fileName = DUMP_DIR .. "/DUMP-" .. mapName()
-			local fn = saveinstance
-			if not has(fn) and has(loadstring) then
-				for _, url in ipairs(SSI_URLS) do
-					local ok, res = pcall(function() return loadstring(game:HttpGet(url, true))() end)
-					if ok and has(res) then fn = res break end
-				end
-			end
-			if not has(fn) then return false, "full-game save is not supported here" end
-			local ok, err = pcall(fn, {FileName = fileName, Decompile = true, DecompileTimeout = 10, NilInstances = false})
-			if not ok then ok, err = pcall(fn, fileName) end
-			return ok, ok and (fileName .. ".rbxl") or tostring(err)
-		end
-
-		local function prefetch(roots) -- decompile 8 scripts at a time before the file is written
-			local list = {}
-			for _, r in ipairs(roots) do
-				for _, d in ipairs(r:GetDescendants()) do
-					if d:IsA("LuaSourceContainer") then list[#list + 1] = d end
-					pace()
-				end
-			end
-			local nextIndex, done, running = 0, 0, math.min(16, #list)
-			for _ = 1, running do
-				task.spawn(function()
-					while Alive and nextIndex < #list do
-						nextIndex += 1
-						local scr = list[nextIndex]
-						decompCache[scr] = decomp(scr, 10)
-						done += 1
-						pace()
-					end
-					running -= 1
-				end)
-			end
-			while Alive and running > 0 do
-				setStatus("Scripts: %d", done)
-				task.wait(0.2)
-			end
-		end
-
 		local busy = false
 		local function job(fn)
 			if busy then Hub:Warn("A dump is already running") return end
@@ -3638,154 +3582,15 @@ local function buildMain()
 			end
 		end
 
-		local function run_selected()
-				if mode == "Full Save" then return fullSave() end
+		runSec:Button({Name = "Dump", Description = "Everything from the ticked roots, saved as one file.", Callback = function()
+			job(function()
 				local roots = activeRoots()
 				if #roots == 0 then return false, "No dump root selected" end
 				if mode == "Decompile Scripts" then prefetch(roots) end
 				local data = dumpStructure(roots, mode == "Decompile Scripts")
 				return writeOut("DUMP-" .. mapName() .. ".lua", data)
-		end
-		local function run_scripts()
-				local roots = activeRoots()
-				if #roots == 0 then return false, "No dump root selected" end
-				if mode ~= "Source Only" then prefetch(roots) end
-				local out, n = {"-- Scripts of " .. tostring(game.PlaceId)}, 0
-				for _, r in ipairs(roots) do
-					for _, d in ipairs(r:GetDescendants()) do pace()
-						if d:IsA("LuaSourceContainer") then
-							n += 1
-							out[#out + 1] = "\n-- ===== " .. fullName(d) .. "  [" .. d.ClassName .. "] ====="
-							out[#out + 1] = mode == "Source Only" and "-- (Source Only mode: switch Mode to Decompile Scripts for the code)" or decomp(d, 10)
-							if n % 5 == 0 then setStatus("Scripts: %d", n) end
-						end
-					end
-				end
-				return writeOut("Dump_Scripts.lua", table.concat(out, "\n"))
-		end
-		local function run_remotes()
-				local roots = activeRoots()
-				if #roots == 0 then return false, "No dump root selected" end
-				local out = {"-- Remotes of " .. tostring(game.PlaceId), "return {"}
-				for _, r in ipairs(roots) do
-					for _, d in ipairs(r:GetDescendants()) do pace()
-						if d:IsA("RemoteEvent") or d:IsA("RemoteFunction") or d:IsA("UnreliableRemoteEvent") then
-							out[#out + 1] = string.format("\t{Class = %q, Path = %q},", d.ClassName, fullName(d))
-						end
-					end
-				end
-				out[#out + 1] = "}"
-				return writeOut("Dump_Remotes.lua", table.concat(out, "\n"))
-		end
-		local function run_client()
-				local out = {"-- Client of " .. LocalPlayer.Name .. " in " .. tostring(game.PlaceId)}
-				local function tree(inst, depth) pace()
-					out[#out + 1] = string.rep("  ", depth) .. inst.ClassName .. "  " .. nameOf(inst)
-					if mode == "Decompile Scripts" and inst:IsA("LuaSourceContainer") then
-						out[#out + 1] = "-- source of " .. fullName(inst) .. ":\n" .. decomp(inst, 10) .. "\n-- end"
-					end
-					for _, c in ipairs(kids(inst)) do tree(c, depth + 1) end
-				end
-				local parts = {LocalPlayer.Character, LocalPlayer:FindFirstChildOfClass("Backpack"), LocalPlayer:FindFirstChildOfClass("PlayerGui"), LocalPlayer:FindFirstChild("PlayerScripts")}
-				for _, p in pairs(parts) do tree(p, 0) end
-				return writeOut("Dump_Client.txt", table.concat(out, "\n"))
-		end
-		local function run_nilList()
-				local list, err = nilInstances()
-				if not list then return false, err end
-				local out = {}
-				for _, i in ipairs(list) do
-					if typeof(i) == "Instance" then out[#out + 1] = i.ClassName .. "  |  " .. nameOf(i) end
-				end
-				return writeOut("Dump_Nil.txt", table.concat(out, "\n"))
-		end
-		local function run_map()
-				local n = 0
-				local function node(inst)
-					n += 1
-					if n % 300 == 0 then setStatus("Map: %d", n) end pace()
-					local pos
-					pcall(function()
-						if inst:IsA("BasePart") then pos = inst.Position elseif inst:IsA("Model") then pos = inst:GetPivot().Position end
-					end)
-					local t = {Name = nameOf(inst), Class = inst.ClassName}
-					if pos then t.Position = {math.floor(pos.X * 10) / 10, math.floor(pos.Y * 10) / 10, math.floor(pos.Z * 10) / 10} end
-					local ks = kids(inst)
-					if #ks > 0 then
-						t.Children = {}
-						for _, c in ipairs(ks) do t.Children[#t.Children + 1] = node(c) end
-					end
-					return t
-				end
-				local tree = node(workspace)
-				if mapFormat == "JSON" then
-					local ok, json = pcall(HttpService.JSONEncode, HttpService, tree)
-					if not ok then return false, tostring(json) end
-					return writeOut("Dump_Map.json", json)
-				end
-				local out = {}
-				local function lines(t, depth)
-					local extra = t.Position and string.format("  @ %.1f, %.1f, %.1f", t.Position[1], t.Position[2], t.Position[3]) or ""
-					out[#out + 1] = string.rep("  ", depth) .. t.Class .. "  " .. t.Name .. extra
-					for _, c in ipairs(t.Children or {}) do lines(c, depth + 1) end
-				end
-				lines(tree, 0)
-				return writeOut("Dump_Map.txt", table.concat(out, "\n"))
-		end
-		local function dumpPath(p)
-			local inst = resolvePath(p)
-			if not inst then return false, "Path not found" end
-			if mode == "Decompile Scripts" then prefetch({inst}) end
-			local data = dumpStructure({inst}, mode == "Decompile Scripts")
-			return writeOut("Dump_" .. safeName(p) .. ".lua", data)
-		end
-
-		-- one button: everything ticked below runs in a single pass
-		local STEPS = {
-			{"Dump Selected", run_selected, true},
-			{"Dump Scripts", run_scripts, true},
-			{"Dump Remotes", run_remotes, true},
-			{"Dump Client", run_client, true},
-			{"Dump Nil", run_nilList, true},
-			{"Dump ReplicatedStorage.Job", function() return dumpPath("ReplicatedStorage.Job") end, true},
-			{"Dump This Folder", function() return dumpPath(folderPath) end, false},
-			{"Dump Map", run_map, true},
-			{"Dump Whole Game", function() return fullSave() end, false},
-		}
-		local stepOn = {}
-		for _, step in ipairs(STEPS) do
-			stepOn[step[1]] = step[3]
-			rootSec:Toggle({Name = step[1], Default = step[3], NoSave = true, Callback = function(on) stepOn[step[1]] = on end})
-		end
-
-		runSec:Button({Name = "Dump Everything Ticked", Description = "Runs every ticked item in one go.", Callback = function()
-			job(function()
-				local saved, failed = 0, {}
-				for _, step in ipairs(STEPS) do
-					if stepOn[step[1]] then
-						setStatus("%s ...", T(step[1]))
-						local ran, ok, info = pcall(step[2])
-						if ran and ok then
-							saved += 1
-						else
-							local why = tostring(ran and info or ok)
-							warn("[NEXORA] " .. step[1] .. ": " .. why)
-							failed[#failed + 1] = T(step[1])
-						end
-					end
-				end
-				if saved == 0 and #failed == 0 then return false, "Nothing is ticked" end
-				local msg = saved .. " OK"
-				if #failed > 0 then msg ..= " | X: " .. table.concat(failed, ", ") end
-				return saved > 0, msg
 			end)
 		end})
-
-		pathSec:Input({Name = "Folder Path", Description = "Any folder, written with dots. Example: ReplicatedStorage.Job or Workspace.Map.", Default = folderPath, Callback = function(t)
-			t = (t or ""):gsub("^%s+", ""):gsub("%s+$", "")
-			if t ~= "" then folderPath = t end
-		end})
-		mapSec:Dropdown({Name = "Map Format", Description = "Tree Text is easy to read. JSON is for other programs.", Options = {"Tree Text", "JSON"}, Default = mapFormat, Callback = function(v) mapFormat = v end})
 	end
 
 
@@ -3876,18 +3681,7 @@ local function buildMain()
 		rm:Label("Too many lines? Put noisy names in Ignore Names, or type a name in Only Name.")
 
 		local dm = tab:Section("How To: Dumper", true, 2)
-		dm:Label("1. In Dump Roots, switch on the parts of the game you want.")
-		dm:Label("2. Pick a Mode. Source Only is the fastest. Decompile Scripts also saves the code.")
-		dm:Label("3. Tap a Dump button and watch the status line for progress.")
-		mock(dm, 100, function(p)
-			chip(p, UDim2.new(0.03, 0, 0, 12), UDim2.new(0.28, 0, 0, 40), "Dump button", true)
-			arrow(p, 0.31, 12)
-			chip(p, UDim2.new(0.40, 0, 0, 12), UDim2.new(0.26, 0, 0, 40), "NEXORA-DUMP folder")
-			arrow(p, 0.66, 12)
-			chip(p, UDim2.new(0.75, 0, 0, 12), UDim2.new(0.22, 0, 0, 40), "Your file")
-			note(p, "The file appears in the NEXORA-DUMP folder of your executor workspace.", UDim2.fromOffset(12, 62), UDim2.new(1, -24, 0, 32))
-		end)
-		dm:Label("4. Dump Whole Game saves an .rbxl file you can open in Roblox Studio. It is the slowest one.")
+		dm:Label("Tick the roots you want, then tap Dump. One file is saved in the NEXORA-DUMP folder.")
 
 		local kk = tab:Section("How To: Not Getting Kicked", true, 1)
 		kk:Label("A big dump can freeze the game for a few seconds. If it freezes too long, Roblox disconnects you. Some games also kick on their own.")
@@ -3914,6 +3708,9 @@ local function buildMain()
 	-- Thai texts for the new tabs ----------------------------------------------
 	Hub:AddTranslations("th", {
 		["Tools"] = "เครื่องมือ",
+		["Everything from the ticked roots, saved as one file."] = "ดัมพ์จากส่วนที่ติ๊ก รวมเป็นไฟล์เดียว",
+		["Tick the roots you want, then tap Dump. One file is saved in the NEXORA-DUMP folder."] = "ติ๊กส่วนที่ต้องการ แล้วกดดัมพ์ จะได้ไฟล์เดียวในโฟลเดอร์ NEXORA-DUMP",
+		["Nothing was dumped"] = "ไม่มีอะไรถูกดัมพ์",
 		["Dump Everything Ticked"] = "ดัมพ์ทุกอันที่ติ๊ก",
 		["Runs every ticked item in one go."] = "กดครั้งเดียว ทำทุกอันที่ติ๊กไว้",
 		["Nothing is ticked"] = "ยังไม่ได้ติ๊กอะไร",
@@ -4050,7 +3847,7 @@ local function buildMain()
 		["Safe is slower but keeps your game from freezing. A long freeze is the usual reason you get disconnected during a dump. Fast is quicker but can freeze the game."] = "ปลอดภัย: ช้าลงแต่เกมไม่ค้าง การค้างนาน ๆ คือสาเหตุหลักที่หลุดหรือโดนตัดการเชื่อมต่อตอนดัมพ์ เร็ว: ไวกว่าแต่เกมอาจค้าง",
 		["Blocks the game's own Kick while a dump is running, then puts Anti-Kick back how it was."] = "บล็อกคำสั่งเตะของเกมระหว่างที่ดัมพ์อยู่ พอดัมพ์เสร็จจะคืนค่ากันเตะเหมือนเดิม",
 		["Blocks kicks sent by the game's scripts on your side. It cannot stop the server from removing you."] = "บล็อกคำสั่งเตะที่สคริปต์ของเกมสั่งบนเครื่องเรา แต่กันไม่ได้ถ้าเซิร์ฟเวอร์ตัดเราเอง",
-		["Source Only: structure without script code. Decompile Scripts: structure plus decompiled sources. Full Save: the executor's saveinstance (.rbxl)."] = "โครงสร้างอย่างเดียว: ไม่มีโค้ดสคริปต์ ถอดโค้ดสคริปต์ด้วย: มีโค้ดที่ถอดมาด้วย เซฟทั้งเกม: ใช้ saveinstance ของตัวรัน (ไฟล์ .rbxl)",
+		["Source Only: structure without script code. Decompile Scripts: structure plus decompiled sources."] = "โครงสร้างอย่างเดียว: ไม่มีโค้ดสคริปต์ ถอดโค้ดสคริปต์ด้วย: มีโค้ดที่ถอดมาด้วย",
 		["Name of the saved file. You do not need to type .lua or .txt."] = "ชื่อไฟล์ที่จะบันทึก ไม่ต้องพิมพ์ .lua หรือ .txt",
 		["Rebuilds the roots you switched on as a Lua script."] = "สร้างส่วนที่เปิดสวิตช์ไว้กลับมาเป็นสคริปต์ Lua",
 		["Ignores the roots and saves the whole game as an .rbxl file you can open in Studio. Big games take a long time and may freeze the game, so keep Dump Speed on Safe."] = "ไม่สนใจส่วนที่เลือก เซฟทั้งเกมเป็นไฟล์ .rbxl เปิดใน Studio ได้ เกมใหญ่ใช้เวลานานและอาจทำให้เกมค้าง ควรตั้งความเร็วเป็นปลอดภัย",
