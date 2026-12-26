@@ -991,6 +991,7 @@ local function checkKey(k)
 	local code = res.StatusCode or 0
 	if code == 0 or code == 429 or code >= 500 then return false, "server" end
 
+	warn("[NEXORA KEY] ผลตรวจ:", ok and res and res.StatusCode, ok and res and tostring(res.Body):sub(1, 160))
 	local ok2, d = pcall(function() return HttpService:JSONDecode(res.Body) end)
 	local data = (ok2 and type(d) == "table") and d or nil
 
