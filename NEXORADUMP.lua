@@ -16,7 +16,7 @@ local player = Players.LocalPlayer
 
 -- ════════ ตั้งค่า ════════
 local CONFIG = {
-	SHOP_API     = "https://nexorashop.aten131012.workers.dev",
+	SHOP_API     = "https://nexora-shop.aten131012.workers.dev",
 	PRODUCT_NO   = "", -- เลขสินค้าที่เปิดสคริปต์นี้ได้ เช่น "1001" (ว่าง = ไม่รับคีย์ NEX-SHOP)
 	NAME         = "NEXORA HUB",
 	LOGO_ID      = "rbxassetid://76668825582999",
@@ -107,6 +107,10 @@ end
 -- คืน "valid" | "invalid" (เซิร์ฟเวอร์ยืนยันชัดเจนว่าคีย์หมดอายุ/ผิด/ผูกเครื่องอื่น)
 --      | "error" (เน็ต/เซิร์ฟเวอร์มีปัญหา หรือคำตอบไม่ชัดเจน -> ห้ามลบคีย์)
 -- คีย์ NEX-SHOP ตรวจกับร้าน ส่วนคีย์ NEXORA ตรวจกับระบบคีย์หลัก
+-- คีย์ NEX-SHOP รองรับทุกสินค้า: ส่งเลขสินค้าที่อยู่ในตัวคีย์เอง (NEX-SHOP-<เลขสินค้า>-...)
+local function productOf(k)
+	return tostring(k):upper():match("^NEX%-SHOP%-(%d+)%-") or ""
+end
 local function checkUrl(k)
 	if tostring(k):upper():sub(1, 9) == "NEX-SHOP-" then
 		return CONFIG.SHOP_API .. "/api/key/check"
@@ -124,7 +128,7 @@ local function quickCheck(k)
 				Url = checkUrl(k),
 				Method = "POST",
 				Headers = { ["Content-Type"] = "application/json" },
-				Body = HttpService:JSONEncode({ key = k, hwid = HWID, product = CONFIG.PRODUCT_NO }),
+				Body = HttpService:JSONEncode({ key = k, hwid = HWID, product = productOf(k) }),
 			})
 			done = true
 		end)
@@ -974,7 +978,7 @@ local function checkKey(k)
 			Url = checkUrl(k),
 			Method = "POST",
 			Headers = { ["Content-Type"] = "application/json" },
-			Body = HttpService:JSONEncode({ key = k, hwid = HWID, product = CONFIG.PRODUCT_NO }),
+			Body = HttpService:JSONEncode({ key = k, hwid = HWID, product = productOf(k) }),
 		})
 		done = true
 	end)
