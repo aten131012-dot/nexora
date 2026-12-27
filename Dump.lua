@@ -3722,6 +3722,119 @@ local function buildMain()
 				return writeOut("DUMP-" .. mapName() .. ".lua", data)
 			end)
 		end})
+
+		-- Source tools: what is usually needed before a game script can be fixed
+		local srcSec = tab:Section("Source Tools", true, 2)
+		Hub:AddTranslations("th", {
+			["Source Tools"] = "ดัมรวมไฟล์เดียว", ["Dump Everything"] = "ดัมทั้งเกมรวมไฟล์เดียว",
+		})
+
+		local function everyRoot()
+			local out = {}
+			for _, n in ipairs(ROOTS) do
+				local ok, svc = pcall(game.GetService, game, n)
+				if ok and svc then out[#out + 1] = svc end
+			end
+			return out
+		end
+
+		-- every object in the roots, plus hidden / running ones when the executor can list them
+		local function collect(wanted)
+			local out, seen = {}, {}
+			local function add(obj)
+				local ok, yes = pcall(wanted, obj)
+				if ok and yes and not seen[obj] then seen[obj] = true; out[#out + 1] = obj end
+			end
+			for _, root in ipairs(everyRoot()) do
+				for _, d in ipairs(root:GetDescendants()) do add(d); pace() end
+			end
+			for _, getter in ipairs({getnilinstances, getloadedmodules, getrunningscripts}) do
+				if has(getter) then
+					local ok, list = pcall(getter)
+					if ok then for _, d in ipairs(list) do add(d); pace() end end
+				end
+			end
+			return out
+		end
+
+		-- Hide the world on this client only and give the character a floor. Nothing is destroyed or
+		-- reparented, so the dump still contains everything. Returns a function that undoes it.
+		local function quietWorld()
+			local hidden, conn = {}, nil
+			local function hide(d)
+				if d:IsA("BasePart") and not d:IsA("Terrain") then
+					hidden[d] = d.LocalTransparencyModifier
+					d.LocalTransparencyModifier = 1
+				end
+			end
+			for _, d in ipairs(workspace:GetDescendants()) do hide(d); pace() end
+			conn = workspace.DescendantAdded:Connect(hide)
+
+			local floor
+			local char = game:GetService("Players").LocalPlayer.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if root and hum then
+				floor = Instance.new("Part")
+				floor.Name = "NEXORA_Floor"
+				floor.Anchored = true
+				floor.Size = Vector3.new(60, 1, 60)
+				floor.Color = Color3.fromRGB(40, 40, 40)
+				floor.CFrame = CFrame.new(root.Position - Vector3.new(0, hum.HipHeight + root.Size.Y / 2 + 0.5, 0))
+				floor.Parent = workspace
+				floor.LocalTransparencyModifier = 0
+			end
+
+			return function()
+				conn:Disconnect()
+				for part, value in pairs(hidden) do part.LocalTransparencyModifier = value end
+				if floor then floor:Destroy() end
+			end
+		end
+
+		srcSec:Button({Name = "Dump Everything", Callback = function()
+			job(function()
+				local restore = quietWorld()
+				local done, ok, result = pcall(function()
+				local roots = everyRoot()
+				prefetch(roots)
+				local structure = dumpStructure(roots, true)
+
+				setStatus("Reading remotes...")
+				local remotes = {}
+				for _, r in ipairs(collect(function(o) return o:IsA("RemoteEvent") or o:IsA("RemoteFunction") or o:IsA("UnreliableRemoteEvent") end)) do
+					remotes[#remotes + 1] = "-- " .. r.ClassName .. "  " .. fullName(r)
+				end
+				table.sort(remotes)
+
+				-- scripts outside the roots (hidden, unparented or only running) are not in the structure part
+				local extra = {}
+				for _, scr in ipairs(collect(function(o) return o:IsA("LocalScript") or o:IsA("ModuleScript") end)) do
+					if not Alive then break end
+					local inside = false
+					for _, root in ipairs(roots) do
+						if scr:IsDescendantOf(root) then inside = true break end
+					end
+					if not inside then
+						local code = decomp(scr, 10)
+						local close = "]"
+						while code:find(close .. "]", 1, true) do close = close .. "=" end
+						local eq = close:sub(2)
+						extra[#extra + 1] = "\n-- ===== " .. scr.ClassName .. " " .. fullName(scr) .. " =====\n--[" .. eq .. "[\n" .. code .. "\n]" .. eq .. "]"
+						pace()
+					end
+				end
+
+				local data = "-- ===== REMOTES =====\n" .. table.concat(remotes, "\n")
+					.. "\n\n-- ===== HIDDEN SCRIPTS =====" .. table.concat(extra, "\n")
+					.. "\n\n-- ===== GAME =====\n" .. structure
+				return writeOut("DUMP-ALL-" .. mapName() .. ".lua", data)
+				end)
+				restore() -- bring the world back, even after an error
+				if not done then return false, tostring(ok) end
+				return ok, result
+			end)
+		end})
 	end
 
 
